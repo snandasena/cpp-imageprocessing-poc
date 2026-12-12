@@ -13,7 +13,114 @@ The browser uploads images and submits edits over HTTP. The backend keeps upload
 
 RabbitMQ/Web STOMP remains the synchronization event channel: the backend publishes versioned JSON events on `amq.topic` with routing key `image.<id>`, and the frontend subscribes to `/topic/image.<id>`. It also publishes image creation events on `image.catalog`; the frontend subscribes to `/topic/image.catalog` to refresh its upload list. STOMP events synchronize image versions and detect missed updates, while JPEG WebSocket frames carry the rendered pixels. The frontend falls back to the REST snapshot if it detects a version gap.
 
-## Windows setup (native RabbitMQ)
+## Windows setup (Visual Studio, no CMake project)
+
+The recommended Windows path generates a native Visual Studio solution and builds it with MSBuild. You do not need to configure or build the application with CMake. The PowerShell script also installs the native libraries with vcpkg, generates the `.sln` and `.vcxproj` files under `out\visual-studio`, and can build and start the backend.
+
+### Prerequisites
+
+- Windows 10 or 11.
+- Visual Studio 2022 with the **Desktop development with C++** workload and a Windows 10/11 SDK.
+- Git for Windows.
+- vcpkg bootstrapped once (the script uses `VCPKG_ROOT` or the path passed with `-VcpkgRoot`).
+- Node.js 20+ and npm for the React frontend.
+- RabbitMQ Server and Erlang, with the AMQP and Web STOMP plugins enabled.
+
+Enable the RabbitMQ plugins from PowerShell or Command Prompt where `rabbitmq-plugins.bat` is available:
+
+```powershell
+rabbitmq-plugins.bat enable rabbitmq_stomp rabbitmq_web_stomp
+```
+
+Restart the RabbitMQ Windows service after enabling the plugins. The application uses `localhost`: AMQP on port `5672`, Web STOMP on port `15674`, and HTTP/JPEG WebSocket on port `8080`. The default broker account is `guest`/`guest` on vhost `/`; RabbitMQ restricts `guest` to local connections by default.
+
+### Clone and prepare vcpkg
+
+Clone the Git submodules so the `cpp-httplib` header is available:
+
+```powershell
+git clone --recurse-submodules https://github.com/snandasena/cpp-imageprocessing-poc.git
+Set-Location C:\dev\cpp-imageprocessing-poc
+```
+
+If the repository was cloned without submodules, run:
+
+```powershell
+git submodule update --init --recursive
+```
+
+Install and bootstrap vcpkg once if it is not already installed:
+
+```powershell
+git clone https://github.com/microsoft/vcpkg C:\dev\vcpkg
+& C:\dev\vcpkg\bootstrap-vcpkg.bat
+$env:VCPKG_ROOT = 'C:\dev\vcpkg'
+```
+
+You can set `VCPKG_ROOT` in Windows Environment Variables to keep it across PowerShell sessions. The first run downloads and builds OpenCV, nlohmann-json, OpenSSL, and the RabbitMQ C client from the repository's pinned vcpkg baseline. The application solution is generated and built by Visual Studio/MSBuild; developers do not configure or build the application with CMake. vcpkg may use its bundled build tools internally to build dependency packages, so a separate CMake installation is not required for this workflow.
+
+### Generate the solution, build, and run
+
+Create local configuration files only if they do not already exist, then build and start the backend:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.env }
+$env:VCPKG_ROOT = 'C:\dev\vcpkg'
+.\scripts\build-windows.ps1
+```
+
+The script discovers Visual Studio 2022 through `vswhere`, installs vcpkg dependencies, generates `out\visual-studio\CppImageEditor.sln`, builds the `CppImageEditor` and `ImageServiceTests` projects, and runs the backend in the current PowerShell window. Press **Ctrl+C** to stop it. The generated solution can be opened in Visual Studio; `CppImageEditor` is the startup project and the project defaults configure local RabbitMQ and the backend environment for F5 debugging.
+
+To generate and build without starting the backend, run:
+
+```powershell
+.\scripts\build-windows.ps1 -BuildOnly
+```
+
+Run the C++ tests during a Debug build:
+
+```powershell
+.\scripts\build-windows.ps1 -BuildOnly -RunTests
+```
+
+Build Release instead:
+
+```powershell
+.\scripts\build-windows.ps1 -Configuration Release -BuildOnly
+```
+
+The default backend port is read from `.env` (`HTTP_PORT`, normally `8080`). If that port is already in use, choose another local port, for example:
+
+```powershell
+.\scripts\build-windows.ps1 -Port 8081
+```
+
+When using a non-default HTTP port, set `VITE_API_URL` in `frontend\.env` to the same `http://localhost:<port>` URL. If Vite selects a different frontend port because `5173` is busy, set `FRONTEND_ORIGIN` in the root `.env` to the exact URL Vite prints (for example `http://localhost:5174`) before starting the backend.
+
+### Run or build the React frontend separately
+
+Use a second PowerShell window; the frontend does not need to be built by Visual Studio:
+
+```powershell
+Set-Location .\frontend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+npm run dev
+```
+
+Open the Vite URL printed in the terminal, normally `http://localhost:5173`. To create and run a production preview:
+
+```powershell
+npm run build
+npm run preview
+```
+
+The frontend's `VITE_STOMP_URL`, `VITE_STOMP_USER`, and `VITE_STOMP_PASSWORD` settings must point to the local RabbitMQ Web STOMP endpoint and use credentials accepted by RabbitMQ. If `.env` files were carried over from a Docker setup, change the broker values to `localhost`, `guest`/`guest`, and `/` as appropriate.
+
+## Optional CMake/CLion setup
+
+The Windows CMake workflow below is optional; use it only if you specifically want to build through CMake or CLion.
 
 Install Git for Windows, Visual Studio 2022 with the **Desktop development with C++** workload and Windows SDK, CMake 3.22+, Node.js 20+, RabbitMQ Server, and Erlang (as required by RabbitMQ). Docker and WSL are not required. The CMake preset uses the Visual Studio 2022 x64 generator and installs native libraries through vcpkg.
 
@@ -130,15 +237,21 @@ Events have the form `{"type":"image.changed","imageId":"1","version":2,"operati
 
 ## Tests (Windows)
 
-```cmd
-cmake --preset windows-msvc
-cmake --build --preset windows-debug
-ctest --preset windows-debug
-cd frontend
+```powershell
+.\scripts\build-windows.ps1 -BuildOnly -RunTests
+Set-Location frontend
 npm ci
 npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
 
-The Playwright browser tests start the Vite frontend automatically and mock the REST API and binary image stream, so they do not require the C++ service or RabbitMQ to be running. They cover JPEG frame rendering, repeated image uploads and prior-image selection, line drawing payloads, grayscale/brightness operations, and unsupported file validation.
+The PowerShell command builds the generated Visual Studio solution and runs the C++ image-service tests in Debug configuration. The Playwright browser tests start Vite automatically and mock the REST API and binary image stream, so they do not require the C++ service or RabbitMQ to be running. They cover JPEG frame rendering, repeated image uploads and prior-image selection, line drawing payloads, grayscale/brightness operations, and unsupported file validation.
+
+The CMake test workflow remains available if you use the optional CMake/CLion setup:
+
+```cmd
+cmake --preset windows-msvc
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+```
