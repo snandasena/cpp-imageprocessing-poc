@@ -3,8 +3,8 @@ import {useCallback, useEffect, useRef, useState} from "react";
 
 const apiBase = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 const stompUrl = import.meta.env.VITE_STOMP_URL ?? "ws://localhost:15674/ws";
-const stompUser = import.meta.env.VITE_STOMP_USER ?? "devuser";
-const stompPassword = import.meta.env.VITE_STOMP_PASSWORD ?? "devpassword";
+const stompUser = import.meta.env.VITE_STOMP_USER ?? "guest";
+const stompPassword = import.meta.env.VITE_STOMP_PASSWORD ?? "guest";
 
 function imageStreamUrl(imageId: string) {
     const url = new URL(`/ws/images/${encodeURIComponent(imageId)}`, apiBase);

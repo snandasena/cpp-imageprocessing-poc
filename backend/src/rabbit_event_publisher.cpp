@@ -129,8 +129,8 @@ private:
 RabbitConfig RabbitConfig::from_environment() {
     const auto port_text = env_or("AMQP_PORT", "5672");
     const int port = parse_port(port_text);
-    return {env_or("AMQP_HOST", "127.0.0.1"), port,
-            env_or("AMQP_USER", "devuser"), env_or("AMQP_PASSWORD", "devpassword"),
+    return {env_or("AMQP_HOST", "localhost"), port,
+            env_or("AMQP_USER", "guest"), env_or("AMQP_PASSWORD", "guest"),
             env_or("AMQP_VHOST", "/"), env_or("AMQP_EXCHANGE", "amq.topic")};
 }
 

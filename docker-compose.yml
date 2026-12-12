@@ -7,8 +7,8 @@ services:
       - "15672:15672"
       - "15674:15674"
     environment:
-      RABBITMQ_DEFAULT_USER: ${AMQP_USER:-devuser}
-      RABBITMQ_DEFAULT_PASS: ${AMQP_PASSWORD:-devpassword}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-devuser}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-devpassword}
     volumes:
       - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     command: >

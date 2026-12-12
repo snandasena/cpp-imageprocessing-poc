@@ -51,7 +51,7 @@ int main() {
         app::ImageService image_service(std::move(publisher), image_stream);
         app::HttpServer server(image_service, env_or("FRONTEND_ORIGIN", "http://localhost:5173"),
                                image_stream);
-        const auto host = env_or("HTTP_HOST", "0.0.0.0");
+        const std::string host = "localhost";
         const auto port = port_from_environment();
         app::log(app::LogLevel::info, "startup", "HTTP service listening on " + host + ':' +
                                                        std::to_string(port));
