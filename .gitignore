@@ -1,0 +1,15 @@
+.env
+frontend/.env
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+frontend/*.tsbuildinfo
+cmake-build-*/
+out/
+build/
+vcpkg_installed/
+.vs/
+.idea/
+*.user
+*.suo

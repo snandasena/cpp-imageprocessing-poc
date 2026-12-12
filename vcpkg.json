@@ -1,0 +1,14 @@
+{
+  "name": "cpp-imageprocessing-poc",
+  "version-string": "0.1.0",
+  "builtin-baseline": "db20020a4860fff83f4345c0f67f24eba553b7d7",
+  "dependencies": [
+    "nlohmann-json",
+    "openssl",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": ["jpeg", "png"]
+    }
+  ]
+}

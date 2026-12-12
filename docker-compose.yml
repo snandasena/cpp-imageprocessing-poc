@@ -1,0 +1,16 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    hostname: image-editor-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+      - "15674:15674"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${AMQP_USER:-devuser}
+      RABBITMQ_DEFAULT_PASS: ${AMQP_PASSWORD:-devpassword}
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    command: >
+      sh -c "rabbitmq-plugins enable --offline rabbitmq_stomp rabbitmq_web_stomp &&
+             exec rabbitmq-server"

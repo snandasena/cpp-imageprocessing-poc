@@ -1,0 +1,125 @@
+# C++ Image Editor
+
+A small image editor with a C++20 REST service, React UI, binary JPEG WebSocket streaming, and RabbitMQ-backed metadata events.
+
+## Architecture
+
+- `backend/` contains the HTTP boundary, in-memory image application service, JPEG render service, WebSocket image stream, and RabbitMQ AMQP publisher.
+- `frontend/` contains the React canvas/editor and a STOMP-over-WebSocket subscriber.
+- `cpp-httplib/` and `rabbitmq-c/` are Git submodules. OpenCV, nlohmann-json, and OpenSSL are managed by the vcpkg manifest for repeatable Windows builds.
+- OpenCV handles PNG/JPEG decoding and drawing, grayscale, brightness, and PNG snapshots. `nlohmann-json` parses API/event JSON.
+
+The browser uploads images and submits edits over HTTP. The backend keeps uploaded images in memory, lists them for selection, applies every image operation with OpenCV, and `RenderService` encodes the result as JPEG (quality 85). The backend sends an initial JPEG and subsequent rendered frames as binary WebSocket messages on `/ws/images/{id}`; each message contains an 8-byte big-endian image version followed by the JPEG bytes. The browser decodes each frame and draws it onto its canvas. Uploading the same file repeatedly creates separate images, and the upload list lets the user switch back to any image during the current backend process lifetime.
+
+RabbitMQ/Web STOMP remains the synchronization event channel: the backend publishes versioned JSON events on `amq.topic` with routing key `image.<id>`, and the frontend subscribes to `/topic/image.<id>`. It also publishes image creation events on `image.catalog`; the frontend subscribes to `/topic/image.catalog` to refresh its upload list. STOMP events synchronize image versions and detect missed updates, while JPEG WebSocket frames carry the rendered pixels. The frontend falls back to the REST snapshot if it detects a version gap.
+
+## Windows setup
+
+Install Git for Windows, Visual Studio 2022 with the **Desktop development with C++** workload and Windows SDK, CMake 3.22+, Node.js 20+, and Docker Desktop with Compose. The CMake preset uses the Visual Studio 2022 x64 generator and installs native libraries through vcpkg.
+
+Clone this repository and initialize its library submodules:
+
+```cmd
+git clone --recurse-submodules https://github.com/snandasena/cpp-imageprocessing-poc.git
+cd cpp-imageprocessing-poc
+```
+
+If the repository was cloned without submodules, run `git submodule update --init --recursive` from its root. Bootstrap vcpkg once, then set `VCPKG_ROOT` to that directory in a new terminal (or persist it with `setx` and restart the terminal):
+
+```cmd
+git clone https://github.com/microsoft/vcpkg C:\dev\vcpkg
+C:\dev\vcpkg\bootstrap-vcpkg.bat
+set VCPKG_ROOT=C:\dev\vcpkg
+```
+
+Configure and build the C++ backend; vcpkg will install OpenCV, nlohmann-json, and OpenSSL according to `vcpkg.json`:
+
+```cmd
+copy .env.example .env
+copy frontend\.env.example frontend\.env
+docker compose up -d rabbitmq
+cmake --preset windows-msvc
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+scripts\run-backend.cmd
+```
+
+In another Windows terminal, install the React dependencies and start the frontend:
+
+```cmd
+cd frontend
+npm ci
+npm run dev
+```
+
+For browser automation, install the Playwright browser once with `npx playwright install chromium`, then run `npm run test:e2e`. Open the Vite URL (normally `http://localhost:5173`); RabbitMQ management UI is at `http://localhost:15672`.
+
+## WSL setup
+
+Install the native packages in the Ubuntu distribution used by the CLion WSL toolchain:
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake libopencv-dev nlohmann-json3-dev libssl-dev
+```
+
+Install Node.js 20+ and npm in WSL as well (required by the Playwright browser test runner). Docker Desktop with WSL integration (or Docker Engine inside WSL) is needed for the local RabbitMQ service.
+
+## Run locally
+
+From the project directory in WSL:
+
+```bash
+cp .env.example .env
+docker compose up -d rabbitmq
+cmake -S . -B cmake-build-wsl -DCMAKE_BUILD_TYPE=Debug
+cmake --build cmake-build-wsl -j
+set -a
+. ./.env
+set +a
+./cmake-build-wsl/cpp_rest_example
+```
+
+In another WSL terminal:
+
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Open the Vite URL (normally `http://localhost:5173`). RabbitMQ management UI is at `http://localhost:15672`.
+
+The compose defaults (`devuser` / `devpassword`) are for local development only. These credentials are included in the browser bundle so STOMP can authenticate; use a read-only broker account for the browser, a separate publisher account for the backend, restrict network access, and use TLS before exposing any endpoint beyond the local machine. The browser uses Web STOMP (`ws://localhost:15674/ws`) for metadata and the backend's WebSocket (`ws://localhost:8080/ws/images/{id}`) for JPEG frames; the backend uses AMQP (`localhost:5672`).
+
+## Logs
+
+Frontend lifecycle, HTTP requests, STOMP events, and JPEG stream logs are written to the browser developer console with the `[image-editor]` prefix. Backend startup, HTTP requests/errors, image operations, JPEG rendering/streaming, and RabbitMQ publishes are written to the service console with `[INFO]`, `[WARN]`, or `[ERROR]` levels and component names. Logs include image IDs, versions, operation types, and request outcomes, but not image contents or RabbitMQ credentials.
+
+## API
+
+- `GET /api/health` — service health.
+- `POST /api/images` — raw PNG/JPEG bytes; set `Content-Type: image/png` or `image/jpeg`. Returns image ID, initial version, dimensions, and snapshot URL.
+- `GET /api/images` — previously uploaded image IDs, versions, and dimensions, newest first.
+- `GET /api/images/{id}` — current PNG bytes and `X-Image-Version`, `X-Image-Width`, and `X-Image-Height` headers.
+- `POST /api/images/{id}/operations` — JSON operation:
+  - `{"type":"line","x1":10,"y1":10,"x2":80,"y2":60,"color":"#e63946","thickness":3}`
+  - `{"type":"grayscale"}`
+  - `{"type":"brightness","delta":20}` (delta -255..255)
+- `ws://localhost:8080/ws/images/{id}` — binary JPEG stream; each frame starts with an 8-byte big-endian version number. Use `wss://` when the service is behind TLS.
+
+Events have the form `{"type":"image.changed","imageId":"1","version":2,"operation":{"type":"grayscale"}}`; a created image emits `image.created` to both its image topic and the catalog topic. The broker exchange and endpoint settings are configurable with the variables in `.env.example`. HTTP and STOMP URLs are configured in `frontend/.env`; the image WebSocket URL is derived from `VITE_API_URL`.
+
+## Tests
+
+```bash
+cmake -S . -B cmake-build-wsl -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build cmake-build-wsl -j
+ctest --test-dir cmake-build-wsl --output-on-failure
+cd frontend && npm install && npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+The Playwright browser tests start the Vite frontend automatically and mock the REST API and binary image stream, so they do not require the C++ service or RabbitMQ to be running. They cover JPEG frame rendering, repeated image uploads and prior-image selection, line drawing payloads, grayscale/brightness operations, and unsupported file validation.
