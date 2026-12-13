@@ -1,0 +1,385 @@
+openapi: 3.0.3
+info:
+  title: C++ Image Editor REST API
+  version: 1.0.0
+  description: |
+    HTTP API for uploading images, listing images held by the service, retrieving
+    PNG snapshots, and applying image operations.
+
+    The backend keeps images in memory; they are removed when the service restarts.
+    This document describes the REST API only. The JPEG image WebSocket and
+    RabbitMQ/STOMP event streams are described in docs/architecture.md.
+servers:
+  - url: http://localhost:8080
+    description: Local development backend
+security: []
+tags:
+  - name: Health
+    description: Check service availability
+  - name: Images
+    description: Upload, retrieve, and edit in-memory images
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Check whether the image service is running
+      operationId: getHealth
+      responses:
+        "200":
+          description: The service is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+
+  /api/images:
+    get:
+      tags: [Images]
+      summary: List uploaded images
+      description: Returns images newest first. The list is held in memory and is cleared when the backend restarts.
+      operationId: listImages
+      responses:
+        "200":
+          description: The current image catalog
+          headers:
+            Cache-Control:
+              description: The response is not cached
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImageInfo"
+              example:
+                - id: "2"
+                  version: 1
+                  width: 640
+                  height: 480
+                - id: "1"
+                  version: 3
+                  width: 320
+                  height: 240
+
+    post:
+      tags: [Images]
+      summary: Upload a PNG or JPEG image
+      description: |
+        Send the raw image bytes as the request body (not multipart form data).
+        The service decodes and stores the image in memory as version 1.
+      operationId: uploadImage
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/jpg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: The image was created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadedImage"
+              example:
+                id: "1"
+                version: 1
+                width: 320
+                height: 240
+                imageUrl: /api/images/1
+        "400":
+          description: The image is empty, invalid, or exceeds the supported dimensions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error: The upload is not a supported PNG or JPEG image
+        "415":
+          description: The request Content-Type is not a supported image type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error: Content-Type must be image/png or image/jpeg
+        "503":
+          description: The image could not be created because a required service failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/images/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ImageId"
+    get:
+      tags: [Images]
+      summary: Get the current image as a PNG snapshot
+      description: The image's current version and dimensions are returned in response headers.
+      operationId: getImageSnapshot
+      responses:
+        "200":
+          description: The current image snapshot
+          headers:
+            X-Image-Version:
+              description: Current image version
+              schema:
+                type: integer
+                format: int64
+                minimum: 1
+            X-Image-Width:
+              description: Image width in pixels
+              schema:
+                type: integer
+                minimum: 1
+            X-Image-Height:
+              description: Image height in pixels
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: No image exists with this ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error: Image not found
+        "500":
+          description: The service could not encode the image snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/images/{id}/operations:
+    parameters:
+      - $ref: "#/components/parameters/ImageId"
+    post:
+      tags: [Images]
+      summary: Apply an operation to an image
+      description: |
+        Applies one supported operation and advances the image version. Coordinates
+        for a line are zero-based and must be inside the selected image.
+      operationId: applyImageOperation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageOperation"
+            examples:
+              drawLine:
+                summary: Draw a red line
+                value:
+                  type: line
+                  x1: 10
+                  y1: 10
+                  x2: 80
+                  y2: 60
+                  color: "#e63946"
+                  thickness: 3
+              grayscale:
+                summary: Convert the image to grayscale
+                value:
+                  type: grayscale
+              brightness:
+                summary: Increase brightness
+                value:
+                  type: brightness
+                  delta: 20
+      responses:
+        "200":
+          description: The operation was applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationResult"
+              example:
+                id: "1"
+                version: 2
+                operation:
+                  type: grayscale
+        "400":
+          description: The JSON body or operation fields are invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error: Brightness delta must be between -255 and 255
+        "404":
+          description: No image exists with this ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                error: Image not found
+        "503":
+          description: The operation could not be completed because a required service failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+components:
+  parameters:
+    ImageId:
+      name: id
+      in: path
+      required: true
+      description: Numeric ID returned when the image is uploaded
+      schema:
+        type: string
+        pattern: "^[0-9]+$"
+      example: "1"
+
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    ImageInfo:
+      type: object
+      required: [id, version, width, height]
+      properties:
+        id:
+          type: string
+          description: Numeric image ID represented as a string
+          pattern: "^[0-9]+$"
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        height:
+          type: integer
+          minimum: 1
+          maximum: 10000
+
+    UploadedImage:
+      allOf:
+        - $ref: "#/components/schemas/ImageInfo"
+        - type: object
+          required: [imageUrl]
+          properties:
+            imageUrl:
+              type: string
+              description: Relative URL for retrieving the current PNG snapshot
+              example: /api/images/1
+
+    ImageOperation:
+      oneOf:
+        - $ref: "#/components/schemas/LineOperation"
+        - $ref: "#/components/schemas/GrayscaleOperation"
+        - $ref: "#/components/schemas/BrightnessOperation"
+      discriminator:
+        propertyName: type
+        mapping:
+          line: "#/components/schemas/LineOperation"
+          grayscale: "#/components/schemas/GrayscaleOperation"
+          brightness: "#/components/schemas/BrightnessOperation"
+
+    LineOperation:
+      type: object
+      required: [type, x1, y1, x2, y2, color]
+      properties:
+        type:
+          type: string
+          enum: [line]
+        x1:
+          type: integer
+          minimum: 0
+          description: Starting horizontal pixel coordinate; must be less than the image width
+        y1:
+          type: integer
+          minimum: 0
+          description: Starting vertical pixel coordinate; must be less than the image height
+        x2:
+          type: integer
+          minimum: 0
+          description: Ending horizontal pixel coordinate; must be less than the image width
+        y2:
+          type: integer
+          minimum: 0
+          description: Ending vertical pixel coordinate; must be less than the image height
+        color:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: Line color in hexadecimal #RRGGBB format
+          example: "#e63946"
+        thickness:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 3
+          description: Line thickness in pixels
+
+    GrayscaleOperation:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [grayscale]
+
+    BrightnessOperation:
+      type: object
+      required: [type, delta]
+      properties:
+        type:
+          type: string
+          enum: [brightness]
+        delta:
+          type: integer
+          minimum: -255
+          maximum: 255
+          description: Positive values brighten the image; negative values darken it
+
+    OperationResult:
+      type: object
+      required: [id, version, operation]
+      properties:
+        id:
+          type: string
+          pattern: "^[0-9]+$"
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        operation:
+          $ref: "#/components/schemas/ImageOperation"
+
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

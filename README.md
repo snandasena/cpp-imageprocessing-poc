@@ -225,6 +225,10 @@ Frontend lifecycle, HTTP requests, STOMP events, and JPEG stream logs are writte
 
 ## API
 
+The REST contract is documented in [OpenAPI](docs/openapi.yaml). See the
+[interactive API reference setup](docs/api.md) for Swagger UI on GitHub Pages or
+for trying requests locally.
+
 - `GET /api/health` — service health.
 - `POST /api/images` — raw PNG/JPEG bytes; set `Content-Type: image/png` or `image/jpeg`. Returns image ID, initial version, dimensions, and snapshot URL.
 - `GET /api/images` — previously uploaded image IDs, versions, and dimensions, newest first.
