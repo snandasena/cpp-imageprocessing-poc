@@ -11,6 +11,8 @@ A small image editor with a C++20 REST service, React UI, binary JPEG WebSocket 
 
 The browser uploads images and submits edits over HTTP. The backend keeps uploaded images in memory, lists them for selection, applies every image operation with OpenCV, and `RenderService` encodes the result as JPEG (quality 85). The backend sends an initial JPEG and subsequent rendered frames as binary WebSocket messages on `/ws/images/{id}`; each message contains an 8-byte big-endian image version followed by the JPEG bytes. The browser decodes each frame and draws it onto its canvas. Uploading the same file repeatedly creates separate images, and the upload list lets the user switch back to any image during the current backend process lifetime.
 
+For a beginner-friendly walkthrough of the components, request flow, and the difference between REST, WebSocket, and STOMP, see [How the Image Editor Works](docs/architecture.md).
+
 RabbitMQ/Web STOMP remains the synchronization event channel: the backend publishes versioned JSON events on `amq.topic` with routing key `image.<id>`, and the frontend subscribes to `/topic/image.<id>`. It also publishes image creation events on `image.catalog`; the frontend subscribes to `/topic/image.catalog` to refresh its upload list. STOMP events synchronize image versions and detect missed updates, while JPEG WebSocket frames carry the rendered pixels. The frontend falls back to the REST snapshot if it detects a version gap.
 
 ## Windows setup (Visual Studio, no CMake project)
