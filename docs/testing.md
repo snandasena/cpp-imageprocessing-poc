@@ -39,6 +39,32 @@ The tests focus on frontend behavior, so they do not start the C++ backend or Ra
 
 This makes the suite quick and repeatable, but it does not prove that a live RabbitMQ broker, C++ service, or network configuration is working. Those components are exercised separately by running the complete application and its C++ tests.
 
+## User Acceptance Testing (UAT)
+
+**UAT** is a final check by representative users or product stakeholders that the complete application supports their real tasks and meets agreed acceptance criteria. For this image editor, UAT should use a deployed test environment with the real React frontend, C++/OpenCV backend, and RabbitMQ services connected. Unlike the Playwright tests above, UAT is not a mocked browser test: users judge the actual image output and complete experience. It is usually performed after development and integration testing, before a release or handoff.
+
+### Example UAT scenarios for this image editor
+
+- Upload representative PNG and JPEG files, confirm the right image and dimensions appear, and check that invalid or oversized images produce understandable feedback.
+- Draw lines near the center and edges of images with different display sizes; verify that the marks land where users expect and use the selected color and thickness.
+- Apply grayscale and brightness changes; decide whether the visible results and image quality meet the users' expectations.
+- Upload more than one image, switch between earlier uploads, and confirm the selected image and its latest version are displayed.
+- Open the same image in two browser sessions, edit it in one, and confirm the other receives the update. If an event or connection is interrupted, verify that reconnecting or reloading restores the latest version.
+- Check error messages and practical workflows in the browsers and environment that users are expected to use.
+
+Agree on pass/fail criteria before the session. Record the test image, browser/environment, steps, expected result, observed result, image version, and any issue found. The backend keeps images in memory, so use test images and expect uploads to disappear after a backend restart; do not use production or sensitive images in UAT.
+
+### Benefits and limitations
+
+| Benefits | Limitations and risks |
+|---|---|
+| Confirms that real users can complete the workflows they need, not just that individual functions pass. | Requires people, a stable integrated environment, representative test images, and time to run scenarios. |
+| Finds usability problems and image-quality issues—such as line placement, perceived brightness, or acceptable JPEG artifacts—that automated assertions may miss. | Visual acceptance can be subjective; record criteria and test conditions to make results repeatable. Different displays and source images can change perceived results. |
+| Exercises real connections among the browser, REST API, image WebSocket, backend processing, and RabbitMQ/STOMP events. | Manual UAT is not comprehensive or reliable as a regression suite and may miss edge cases, performance limits, and security defects. |
+| Gives stakeholders evidence to accept the release or request changes before rollout. | It does not replace unit, automated browser, service integration, or load/security testing. |
+
+Use UAT as a complement to the automated tests: the Playwright suite quickly catches repeatable frontend regressions, while UAT validates whether the fully connected product is useful and acceptable to its intended users.
+
 ## Run the tests
 
 From the repository root on Windows:
