@@ -1,42 +1,48 @@
-# REST API reference
+# API references
 
-The REST API contract is defined in [`openapi.yaml`](openapi.yaml). It describes
-the health check, image upload and catalog, PNG snapshots, image operations,
-request and response formats, and common error responses.
+The project has separate machine-readable contracts for its two API styles:
 
-## View the interactive reference
+- **HTTP REST:** [`openapi.yaml`](openapi.yaml) describes health checks, image
+  upload and catalog, PNG snapshots, image operations, and error responses.
+- **Streaming:** [`asyncapi.yaml`](asyncapi.yaml) describes the binary image
+  WebSocket, direct-mode STOMP events, and the BFF event WebSocket.
 
-GitHub displays `openapi.yaml` as a file, but does not turn it into an interactive
-API explorer. The Swagger UI page in [`api-reference.html`](api-reference.html)
-renders the same spec and can be hosted as a static site.
+## View the interactive references
+
+GitHub displays YAML specs as files, not interactive API references. The
+[`api-reference.html`](api-reference.html) page renders the REST contract with
+Swagger UI, and [`asyncapi-reference.html`](asyncapi-reference.html) renders the
+streaming contract with the AsyncAPI web component.
 
 To browse the API on GitHub, enable **Settings > Pages** for this repository and
 choose the `main` branch with the `/docs` folder as the publishing source. The
-page will be available at the repository's GitHub Pages URL ending in
-`/api-reference.html`. The spec is loaded from the same folder, so it does not
-need to be copied or hosted separately.
+pages will be available at the repository's GitHub Pages URLs ending in
+`/api-reference.html` and `/asyncapi-reference.html`. Each page loads its spec
+from the same folder, so the files do not need to be copied or hosted separately.
 
-For local interactive requests on Windows, start the backend and frontend using
-the [project README](../README.md); its recommended quick start runs the frontend
-through the BFF. Swagger UI can also be used in direct-browser mode by running
-the frontend from `frontend/`:
+For local references on Windows, start the backend and frontend using the
+[project README](../README.md); its recommended quick start runs the frontend
+through the BFF. Both references are linked in the app sidebar and served from
+the frontend's static docs directory. The Swagger UI JavaScript and stylesheet,
+and the AsyncAPI viewer and stylesheet, load from unpkg, so an internet
+connection is needed for the interactive pages to render.
+
+Swagger UI's **Try it out** calls the C++ backend directly even when the app is
+running through the BFF, because the local OpenAPI server points to the C++
+service. At the default `http://localhost:5173` frontend URL, this origin matches
+the backend's default `FRONTEND_ORIGIN`; if Vite selects another port, set
+`FRONTEND_ORIGIN` to the exact URL it prints and restart the backend. The backend
+must be running, and image uploads and operations also need RabbitMQ.
+
+For direct-browser mode, the frontend can also be started separately:
 
 ```powershell
 Set-Location frontend
 npm run dev
 ```
 
-Open the frontend URL printed by Vite and follow the **Interactive API docs**
-link in the sidebar (or open `/api-reference.html` directly). Vite serves the
-OpenAPI spec and Swagger UI page alongside the app; no separate docs server is
-needed. The OpenAPI document's local server points to the C++ backend, so
-Swagger UI's **Try it out** calls that service directly even when the app is
-running through the BFF. At the default `http://localhost:5173` URL, this origin
-matches the backend's default `FRONTEND_ORIGIN`; if Vite selects another port,
-set `FRONTEND_ORIGIN` to the exact URL it prints and restart the backend. The
-Swagger UI JavaScript and stylesheet load from unpkg, so an internet connection
-is needed to render the interactive page. The backend must be running; image
-uploads and operations also need RabbitMQ, as they do in the application.
+Open the frontend URL printed by Vite and use the sidebar links, or open either
+HTML reference directly.
 
 The hosted GitHub Pages reference is useful for reading the API contract, but
 **Try it out** there will not work with the local backend by default: browser
@@ -45,11 +51,13 @@ backend publicly just to make the hosted explorer's requests work.
 
 ## Scope and maintenance
 
-This OpenAPI document describes HTTP REST only. It does not describe the
-versioned binary JPEG WebSocket or RabbitMQ/STOMP events; see
-[`architecture.md`](architecture.md) for those flows.
+OpenAPI describes HTTP REST only. AsyncAPI describes the asynchronous
+WebSocket/STOMP message contracts; it does not turn these streams into
+interactive live connections. See [`architecture.md`](architecture.md) for
+the beginner-friendly flow diagrams and protocol explanations.
 
-When an endpoint or its request/response behavior changes, update
-`openapi.yaml` in the same change as `backend/src/http_server.cpp` and the
-related service behavior. The implementation is the runtime authority; the
-OpenAPI file is the team-facing contract and should stay in sync with it.
+When an HTTP endpoint changes, update `openapi.yaml` alongside
+`backend/src/http_server.cpp`. When a WebSocket path, STOMP destination, message
+shape, or binary frame format changes, update `asyncapi.yaml` alongside the
+relevant backend, BFF, or frontend behavior. The implementation is the runtime
+authority; both specs are team-facing contracts and should stay in sync with it.

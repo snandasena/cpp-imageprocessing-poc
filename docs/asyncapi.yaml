@@ -1,0 +1,371 @@
+asyncapi: 3.1.0
+info:
+  title: C++ Image Editor Streaming API
+  version: 1.0.0
+  description: |
+    WebSocket image frames and asynchronous image events used by the browser.
+    REST endpoints are described separately in `openapi.yaml`.
+
+    The application supports two event transports. Direct mode uses STOMP over
+    RabbitMQ Web STOMP. BFF mode uses a JSON WebSocket to the Node.js service,
+    which consumes the same events from RabbitMQ over AMQP. Image frames use a
+    separate binary WebSocket in both modes.
+servers:
+  cppImageService:
+    host: localhost:8080
+    protocol: ws
+    description: C++ image service used directly in direct-browser mode.
+  rabbitMqWebStomp:
+    host: localhost:15674
+    pathname: /ws
+    protocol: ws
+    description: |
+      RabbitMQ Web STOMP endpoint. The browser opens a WebSocket here, then
+      sends STOMP 1.2 frames to subscribe to the destinations documented below.
+  bffDevelopment:
+    host: localhost:5173
+    protocol: ws
+    description: |
+      Vite development server. In BFF mode it proxies WebSocket requests to
+      the Node.js BFF on port 3000.
+  bffRuntime:
+    host: localhost:3000
+    protocol: ws
+    description: Node.js BFF WebSocket endpoints for a local production-style run.
+channels:
+  imageStream:
+    address: /ws/images/{imageId}
+    title: Rendered image stream
+    description: |
+      The server sends an initial JPEG frame when the connection opens and a
+      new frame after each successful image edit. In BFF mode, the BFF proxies
+      this WebSocket to the C++ image service.
+    servers:
+      - $ref: '#/servers/cppImageService'
+      - $ref: '#/servers/bffDevelopment'
+      - $ref: '#/servers/bffRuntime'
+    parameters:
+      imageId:
+        description: Numeric ID of an image held in backend memory.
+        examples: ['12']
+    messages:
+      jpegImageFrame:
+        $ref: '#/components/messages/JpegImageFrame'
+    bindings:
+      ws:
+        method: GET
+        bindingVersion: '0.1.0'
+  directImageEvents:
+    address: /topic/image.{imageId}
+    title: Events for one image (direct mode)
+    description: |
+      STOMP destination for an individual image. The browser subscribes to
+      this destination through RabbitMQ Web STOMP. The backend publishes
+      `image.created` and `image.changed` JSON event bodies on the matching
+      RabbitMQ topic routing key.
+    servers:
+      - $ref: '#/servers/rabbitMqWebStomp'
+    parameters:
+      imageId:
+        description: Numeric ID of an image.
+        examples: ['12']
+    messages:
+      imageCreated:
+        $ref: '#/components/messages/ImageCreated'
+      imageChanged:
+        $ref: '#/components/messages/ImageChanged'
+    bindings:
+      stomp: {}
+  directCatalogEvents:
+    address: /topic/image.catalog
+    title: Image catalog events (direct mode)
+    description: |
+      STOMP destination that receives an `image.created` event whenever an
+      image is uploaded. The browser refreshes the catalog through REST.
+    servers:
+      - $ref: '#/servers/rabbitMqWebStomp'
+    messages:
+      imageCreated:
+        $ref: '#/components/messages/ImageCreated'
+    bindings:
+      stomp: {}
+  bffEventStream:
+    address: /ws/events
+    title: BFF event stream
+    description: |
+      JSON text WebSocket used in BFF mode. The browser sends subscription
+      commands after connecting. The BFF sends a status envelope on connection
+      and when RabbitMQ connectivity changes, then forwards events only to
+      clients subscribed to the matching destination.
+    servers:
+      - $ref: '#/servers/bffDevelopment'
+      - $ref: '#/servers/bffRuntime'
+    messages:
+      subscriptionCommand:
+        $ref: '#/components/messages/EventSubscriptionCommand'
+      eventEnvelope:
+        $ref: '#/components/messages/EventEnvelope'
+      statusEnvelope:
+        $ref: '#/components/messages/StatusEnvelope'
+      errorEnvelope:
+        $ref: '#/components/messages/ErrorEnvelope'
+    bindings:
+      ws:
+        method: GET
+        bindingVersion: '0.1.0'
+operations:
+  receiveImageFrames:
+    action: receive
+    channel:
+      $ref: '#/channels/imageStream'
+    messages:
+      - $ref: '#/channels/imageStream/messages/jpegImageFrame'
+    summary: Receive rendered JPEG frames
+  receiveDirectImageEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/directImageEvents'
+    messages:
+      - $ref: '#/channels/directImageEvents/messages/imageCreated'
+      - $ref: '#/channels/directImageEvents/messages/imageChanged'
+    summary: Receive events for a selected image over STOMP
+  receiveDirectCatalogEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/directCatalogEvents'
+    messages:
+      - $ref: '#/channels/directCatalogEvents/messages/imageCreated'
+    summary: Receive image-created events over STOMP
+  sendBffSubscriptionCommand:
+    action: send
+    channel:
+      $ref: '#/channels/bffEventStream'
+    messages:
+      - $ref: '#/channels/bffEventStream/messages/subscriptionCommand'
+    summary: Subscribe or unsubscribe from a BFF event destination
+  receiveBffEventMessages:
+    action: receive
+    channel:
+      $ref: '#/channels/bffEventStream'
+    messages:
+      - $ref: '#/channels/bffEventStream/messages/eventEnvelope'
+      - $ref: '#/channels/bffEventStream/messages/statusEnvelope'
+      - $ref: '#/channels/bffEventStream/messages/errorEnvelope'
+    summary: Receive BFF events and connection status
+components:
+  messages:
+    JpegImageFrame:
+      name: JpegImageFrame
+      title: Versioned JPEG image frame
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+        description: |
+          One binary WebSocket message. The first 8 bytes are an unsigned
+          64-bit image version in big-endian order; the remaining bytes are a
+          JPEG image. The initial frame is the current image; later frames are
+          sent after successful edits.
+    ImageCreated:
+      name: ImageCreated
+      title: Image created
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ImageCreatedEvent'
+      examples:
+        - name: uploadedImage
+          payload:
+            type: image.created
+            imageId: '12'
+            version: 1
+            width: 640
+            height: 480
+    ImageChanged:
+      name: ImageChanged
+      title: Image changed
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ImageChangedEvent'
+      examples:
+        - name: grayscaleApplied
+          payload:
+            type: image.changed
+            imageId: '12'
+            version: 2
+            operation:
+              type: grayscale
+    EventSubscriptionCommand:
+      name: EventSubscriptionCommand
+      title: BFF event subscription command
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/EventSubscriptionCommand'
+      examples:
+        - name: subscribeToSelectedImage
+          payload:
+            type: subscribe
+            destination: /topic/image.12
+    EventEnvelope:
+      name: EventEnvelope
+      title: BFF image event envelope
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/EventEnvelope'
+      examples:
+        - name: forwardedImageChangedEvent
+          payload:
+            type: event
+            destination: /topic/image.12
+            event:
+              type: image.changed
+              imageId: '12'
+              version: 2
+              operation:
+                type: grayscale
+    StatusEnvelope:
+      name: StatusEnvelope
+      title: BFF broker connection status
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StatusEnvelope'
+      examples:
+        - name: brokerConnected
+          payload:
+            type: status
+            brokerConnected: true
+    ErrorEnvelope:
+      name: ErrorEnvelope
+      title: BFF event command error
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ErrorEnvelope'
+      examples:
+        - name: unsupportedDestination
+          payload:
+            type: error
+            error: Unsupported event destination.
+  schemas:
+    ImageCreatedEvent:
+      type: object
+      required: [type, imageId, version, width, height]
+      properties:
+        type:
+          type: string
+          const: image.created
+        imageId:
+          type: string
+          pattern: '^[0-9]+$'
+        version:
+          type: integer
+          minimum: 1
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+    ImageChangedEvent:
+      type: object
+      required: [type, imageId, version, operation]
+      properties:
+        type:
+          type: string
+          const: image.changed
+        imageId:
+          type: string
+          pattern: '^[0-9]+$'
+        version:
+          type: integer
+          minimum: 1
+        operation:
+          oneOf:
+            - $ref: '#/components/schemas/LineOperation'
+            - $ref: '#/components/schemas/GrayscaleOperation'
+            - $ref: '#/components/schemas/BrightnessOperation'
+    LineOperation:
+      type: object
+      required: [type, x1, y1, x2, y2, color]
+      properties:
+        type:
+          type: string
+          const: line
+        x1:
+          type: integer
+          minimum: 0
+        y1:
+          type: integer
+          minimum: 0
+        x2:
+          type: integer
+          minimum: 0
+        y2:
+          type: integer
+          minimum: 0
+        color:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+        thickness:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 3
+    GrayscaleOperation:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: grayscale
+    BrightnessOperation:
+      type: object
+      required: [type, delta]
+      properties:
+        type:
+          type: string
+          const: brightness
+        delta:
+          type: integer
+          minimum: -255
+          maximum: 255
+    EventSubscriptionCommand:
+      type: object
+      required: [type, destination]
+      properties:
+        type:
+          type: string
+          enum: [subscribe, unsubscribe]
+        destination:
+          type: string
+          pattern: '^/topic/image\.(catalog|[0-9]+)$'
+    EventEnvelope:
+      type: object
+      required: [type, destination, event]
+      properties:
+        type:
+          type: string
+          const: event
+        destination:
+          type: string
+          pattern: '^/topic/image\.(catalog|[0-9]+)$'
+        event:
+          oneOf:
+            - $ref: '#/components/schemas/ImageCreatedEvent'
+            - $ref: '#/components/schemas/ImageChangedEvent'
+    StatusEnvelope:
+      type: object
+      required: [type, brokerConnected]
+      properties:
+        type:
+          type: string
+          const: status
+        brokerConnected:
+          type: boolean
+    ErrorEnvelope:
+      type: object
+      required: [type, error]
+      properties:
+        type:
+          type: string
+          const: error
+        error:
+          type: string

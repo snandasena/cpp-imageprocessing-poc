@@ -49,7 +49,7 @@ Direct mode connects the browser to the C++ API and RabbitMQ Web STOMP, so the b
 ### After setup: project guides
 
 - [Architecture walkthrough](docs/architecture.md) — how the browser, REST API, C++/OpenCV backend, WebSockets, STOMP, and RabbitMQ fit together.
-- [REST API guide](docs/api.md) · [OpenAPI specification](docs/openapi.yaml) — endpoint details and the machine-readable contract.
+- [API references](docs/api.md) — [interactive REST docs](docs/api-reference.html) and [OpenAPI spec](docs/openapi.yaml), plus [interactive streaming docs](docs/asyncapi-reference.html) and [AsyncAPI spec](docs/asyncapi.yaml).
 - [Testing and UAT guide](docs/testing.md) — Playwright browser tests for direct and BFF modes, BFF tests, live-service acceptance testing, and when to use UAT.
 - [Detailed Windows setup and build options](#windows-setup-visual-studio-no-cmake-project) — prerequisites, vcpkg, RabbitMQ, C++ tests, and troubleshooting.
 
@@ -277,9 +277,10 @@ Frontend lifecycle, HTTP requests, STOMP or BFF event messages, and JPEG stream 
 
 ## API
 
-The REST contract is documented in [OpenAPI](docs/openapi.yaml). See the
-[interactive API reference setup](docs/api.md) for Swagger UI on GitHub Pages or
-for trying requests locally.
+The REST contract is documented in [OpenAPI](docs/openapi.yaml); the image and
+event streams are documented in [AsyncAPI](docs/asyncapi.yaml). The [API
+references guide](docs/api.md) links to the Swagger UI and AsyncAPI interactive
+reference for browsing both contracts.
 
 - `GET /api/health` — service health.
 - `POST /api/images` — raw PNG/JPEG bytes; set `Content-Type: image/png` or `image/jpeg`. Returns image ID, initial version, dimensions, and snapshot URL.
@@ -291,7 +292,7 @@ for trying requests locally.
   - `{"type":"brightness","delta":20}` (delta -255..255)
 - `ws://localhost:8080/ws/images/{id}` — binary JPEG stream; each frame starts with an 8-byte big-endian version number. Use `wss://` when the service is behind TLS.
 
-Events have the form `{"type":"image.changed","imageId":"1","version":2,"operation":{"type":"grayscale"}}`; a created image emits `image.created` to both its image topic and the catalog topic. The broker exchange and endpoint settings are configurable with the variables in `.env.example`. HTTP and STOMP URLs are configured in `frontend/.env`; the image WebSocket URL is derived from `VITE_API_URL`.
+Events have the form `{"type":"image.changed","imageId":"1","version":2,"operation":{"type":"grayscale"}}`; a created image emits `image.created` to both its image topic and the catalog topic. The broker exchange and endpoint settings are configurable with the variables in `.env.example`. HTTP and STOMP URLs are configured in `frontend/.env`; the image WebSocket URL is derived from `VITE_API_URL`. See [AsyncAPI](docs/asyncapi.yaml) for the full streaming message contracts and [architecture](docs/architecture.md) for how the direct and BFF transports differ.
 
 ## Tests (Windows)
 

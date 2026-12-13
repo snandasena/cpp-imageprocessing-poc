@@ -572,9 +572,11 @@ export default function App() {
                         </button>
                     </div>
                     <div className="sidebar-footer">
-                        <nav className="api-reference-links" aria-label="REST API documentation">
+                        <nav className="api-reference-links" aria-label="API documentation">
                             <a href="/api-reference.html" target="_blank" rel="noopener noreferrer">Interactive API docs</a>
                             <a href="/openapi.yaml" target="_blank" rel="noopener noreferrer">OpenAPI spec</a>
+                            <a href="/asyncapi-reference.html" target="_blank" rel="noopener noreferrer">Streaming API docs</a>
+                            <a href="/asyncapi.yaml" target="_blank" rel="noopener noreferrer">AsyncAPI spec</a>
                         </nav>
                         <p className="status" role="status">{status}</p>
                     </div>

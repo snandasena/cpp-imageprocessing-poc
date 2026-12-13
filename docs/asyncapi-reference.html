@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>C++ Image Editor Streaming API</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet"
+          href="https://unpkg.com/@asyncapi/react-component@latest/styles/default.min.css">
+    <style>
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+
+        .reference-nav {
+            padding: 12px 24px;
+            border-bottom: 1px solid #dfe3e8;
+        }
+    </style>
+    <script src="https://unpkg.com/@asyncapi/web-component@latest/lib/asyncapi-web-component.js" defer></script>
+</head>
+<body>
+<nav class="reference-nav" aria-label="API references">
+    <a href="./api-reference.html">REST API (OpenAPI)</a>
+</nav>
+<asyncapi-component
+        schemaUrl="./asyncapi.yaml"
+        schemaFetchOptions='{"method":"GET"}'
+        cssImportPath="https://unpkg.com/@asyncapi/react-component@latest/styles/default.min.css">
+</asyncapi-component>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 This project is a small image editor with a React web page and a C++ backend. You choose an image in the browser, send it to the backend, and draw or apply effects. The backend processes the image and streams the updated picture back to the browser.
 
+The machine-readable contracts are split by interaction style: [OpenAPI](openapi.yaml) describes HTTP REST, while [AsyncAPI](asyncapi.yaml) describes the WebSocket image frames and STOMP/BFF event messages. The [API references guide](api.md) links to their interactive viewers.
+
 ## The pieces
 
 - **React and TypeScript** (`frontend/`): the web page, upload controls, and drawing canvas. Vite runs the frontend during development.

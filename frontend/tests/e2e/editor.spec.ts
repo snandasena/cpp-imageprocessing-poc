@@ -371,20 +371,36 @@ test("shows operation errors returned by the image service", async ({page}) => {
     expect(operations).toEqual([{type: "grayscale"}]);
 });
 
-test("provides the interactive API reference and OpenAPI spec from the frontend", async ({page}) => {
+test("provides interactive REST and streaming API references from the frontend", async ({page}) => {
     await mockImageApi(page);
     await page.goto("/");
 
-    const apiLinks = page.getByRole("navigation", {name: "REST API documentation"});
+    const apiLinks = page.getByRole("navigation", {name: "API documentation"});
     await expect(apiLinks.getByRole("link", {name: "Interactive API docs"}))
         .toHaveAttribute("href", "/api-reference.html");
     await expect(apiLinks.getByRole("link", {name: "OpenAPI spec"}))
         .toHaveAttribute("href", "/openapi.yaml");
+    await expect(apiLinks.getByRole("link", {name: "Streaming API docs"}))
+        .toHaveAttribute("href", "/asyncapi-reference.html");
+    await expect(apiLinks.getByRole("link", {name: "AsyncAPI spec"}))
+        .toHaveAttribute("href", "/asyncapi.yaml");
 
-    const spec = await page.evaluate(async () => {
-        const response = await fetch("/openapi.yaml");
-        return {status: response.status, content: await response.text()};
+    const references = await page.evaluate(async () => {
+        const [openapiResponse, asyncapiResponse, asyncapiPageResponse] = await Promise.all([
+            fetch("/openapi.yaml"),
+            fetch("/asyncapi.yaml"),
+            fetch("/asyncapi-reference.html"),
+        ]);
+        return {
+            openapi: {status: openapiResponse.status, content: await openapiResponse.text()},
+            asyncapi: {status: asyncapiResponse.status, content: await asyncapiResponse.text()},
+            asyncapiPage: {status: asyncapiPageResponse.status, content: await asyncapiPageResponse.text()},
+        };
     });
-    expect(spec.status).toBe(200);
-    expect(spec.content).toContain("openapi: 3.0.3");
+    expect(references.openapi.status).toBe(200);
+    expect(references.openapi.content).toContain("openapi: 3.0.3");
+    expect(references.asyncapi.status).toBe(200);
+    expect(references.asyncapi.content).toContain("asyncapi: 3.1.0");
+    expect(references.asyncapiPage.status).toBe(200);
+    expect(references.asyncapiPage.content).toContain("<asyncapi-component");
 });
