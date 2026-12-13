@@ -2,6 +2,42 @@
 
 A small image editor with a C++20 REST service, React UI, binary JPEG WebSocket streaming, and RabbitMQ-backed metadata events.
 
+## Run the application on Windows
+
+This quick start uses Visual Studio for the C++ backend and PowerShell for the React frontend. Before starting, make sure RabbitMQ is running with the AMQP and Web STOMP plugins enabled. You will also need Visual Studio 2022 with the **Desktop development with C++** workload, bootstrapped vcpkg, and Node.js 20+ with npm. See [Windows prerequisites and setup](#prerequisites) if these are not installed yet.
+
+### 1. Build the backend and run it in Visual Studio
+
+From the repository root, open PowerShell and generate/build the Visual Studio solution:
+
+```powershell
+if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.env }
+$env:VCPKG_ROOT = 'C:\dev\vcpkg'
+.\scripts\build-windows.ps1 -BuildOnly
+```
+
+Change `C:\dev\vcpkg` if vcpkg is installed elsewhere. The script creates `out\visual-studio\CppImageEditor.sln` and builds the backend and C++ tests. Open that solution in Visual Studio, select **CppImageEditor** as the startup project, then press **F5**. The project is configured for the local RabbitMQ defaults and listens at `http://localhost:8080`; keep Visual Studio running while using the app.
+
+### 2. Run the frontend in PowerShell
+
+Open a second PowerShell window:
+
+```powershell
+Set-Location frontend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+npm run dev
+```
+
+Open the Vite URL printed in the terminal, normally `http://localhost:5173`. The GUI serves the interactive API reference at `/api-reference.html` and the raw OpenAPI contract at `/openapi.yaml`; no separate docs server is needed. If Vite chooses another port, update `FRONTEND_ORIGIN` to that exact URL and restart the backend so browser requests are allowed by CORS.
+
+### After setup: project guides
+
+- [Architecture walkthrough](docs/architecture.md) — how the browser, REST API, C++/OpenCV backend, WebSockets, STOMP, and RabbitMQ fit together.
+- [REST API guide](docs/api.md) · [OpenAPI specification](docs/openapi.yaml) — endpoint details and the machine-readable contract.
+- [Testing and UAT guide](docs/testing.md) — Playwright browser tests, live-service acceptance testing, and when to use UAT.
+- [Detailed Windows setup and build options](#windows-setup-visual-studio-no-cmake-project) — prerequisites, vcpkg, RabbitMQ, C++ tests, and troubleshooting.
+
 ## Architecture
 
 - `backend/` contains the HTTP boundary, in-memory image application service, JPEG render service, WebSocket image stream, and RabbitMQ AMQP publisher.
