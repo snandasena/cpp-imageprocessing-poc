@@ -106,6 +106,57 @@ For example, after an edit the backend publishes an `image.changed` event with t
 
 In this project, the backend is the RabbitMQ **publisher** (AMQP), while the browser is a **subscriber** (STOMP via Web STOMP). The browser does not publish edits through STOMP, and the backend does not use STOMP to send image frames. Local `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values are sent to the broker by browser code, so they are not secret; use restricted credentials and TLS before exposing the broker beyond local development.
 
+## Production trade-offs: direct connections, RabbitMQ, and a Node.js BFF
+
+The current design is simple and reasonable for a small application or experiment: the browser calls the C++ HTTP API, opens the image WebSocket to the C++ service, and subscribes to RabbitMQ through Web STOMP. “Direct” means there is no application middleware between the browser and these services; it does not prevent putting an HTTPS load balancer, reverse proxy, or API gateway in front of them.
+
+```mermaid
+flowchart LR
+    Browser["Browser"]
+    Backend["C++ API and image stream"]
+    Broker["RabbitMQ"]
+    BFF["Node.js BFF"]
+
+    Browser -->|"REST"| Backend
+    Browser <-->|"JPEG WebSocket"| Backend
+    Backend -->|"AMQP publish"| Broker
+    Browser <-->|"Web STOMP events"| Broker
+
+    Browser2["Browser"]
+    BFF2["Node.js BFF"]
+    Backend2["Private C++ API and image stream"]
+    Broker2["Private RabbitMQ"]
+    Browser2 -->|"HTTPS / same origin"| BFF2
+    BFF2 -->|"REST; optionally proxy image WebSocket"| Backend2
+    Backend2 -->|"AMQP publish"| Broker2
+    Broker2 -->|"AMQP consume"| BFF2
+    BFF2 <-->|"Authorized browser events"| Browser2
+```
+
+### Direct browser-to-service connections
+
+| Advantages | Trade-offs |
+|---|---|
+| Fewer components, less code to deploy, and fewer network hops. The browser can use the C++ API and image stream without a second service translating requests. | The C++ API and image WebSocket need production-grade authentication, authorization, input limits, and rate limiting. CORS is not an access-control mechanism. |
+| A straightforward fit when the C++ API is intentionally a public client API and is protected by a gateway or by the service itself. | Browser-visible service URLs and configuration are not secret. The backend must treat every browser request as untrusted. |
+| The UI can receive events directly from Web STOMP without building an event-forwarding service. | RabbitMQ's Web STOMP endpoint becomes browser-reachable. Any credentials and permissions used by the browser are exposed to users; values compiled into the frontend bundle cannot be kept secret. |
+
+Direct access is therefore not inherently wrong. It is a common SPA pattern, provided the exposed API and broker endpoints are designed for untrusted clients. In this example, the `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` settings are development configuration, not a production credential strategy. Do not expose the default `guest` account or a broker account that can publish or read unrelated messages.
+
+### Introducing a Node.js backend-for-frontend (BFF)
+
+A Node.js BFF gives the browser one application-facing entry point. It can verify a user session or token, authorize each image operation, call the C++ service over a private network, and consume RabbitMQ events with AMQP before forwarding only authorized events to that user's browser connection. This can keep RabbitMQ and the C++ service off the public network and avoid sending broker credentials to the browser. Serving the frontend and BFF from one origin can also simplify CORS.
+
+The BFF does **not** replace the C++ image service: OpenCV processing and image state can remain in C++. The Node.js service may proxy the image WebSocket, or a gateway can route an authenticated WebSocket directly to C++; proxying large or continuous image streams adds bandwidth and backpressure work.
+
+| Potential benefits | Costs and responsibilities |
+|---|---|
+| Central place for browser sessions, authentication, authorization, and per-user filtering of broker events. | Another service to build, secure, deploy, monitor, and scale, plus an extra network hop for API calls. |
+| Keeps AMQP credentials and broker access on the server side; RabbitMQ can remain on a private network. | The BFF must correctly handle retries, timeouts, connection cleanup, event fan-out, and backpressure, especially for long-lived WebSockets. |
+| Can adapt or combine backend responses to fit the frontend without changing the C++ API. | It becomes another failure point and can become a bottleneck if it proxies every image frame without capacity planning. |
+
+A BFF is most useful when the application needs centralized identity and authorization, user-specific event delivery, or a boundary that keeps internal services private. It is not automatically more secure if it only forwards requests without enforcing policy. For a production deployment, either approach should use HTTPS/WSS, restrict service exposure through an ingress or gateway, and enforce authorization at a trusted server. If the browser continues to connect to RabbitMQ directly, use a secured Web STOMP endpoint and narrowly scoped, user-appropriate permissions; otherwise, let the BFF consume broker events and forward only what each client may see.
+
 ## End-to-end: uploading an image
 
 1. The browser sends the PNG or JPEG bytes to `POST /api/images` over HTTP. The request includes the image MIME type.
