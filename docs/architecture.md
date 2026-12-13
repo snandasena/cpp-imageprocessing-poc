@@ -48,6 +48,32 @@ The backend talks to RabbitMQ using **AMQP**. The browser does not use AMQP dire
 
 In short: WebSocket describes the connection; STOMP describes the message format and subscriptions used on the RabbitMQ connection.
 
+## How the browser reaches the backend: CORS
+
+During development, the Vite page is usually served from `http://localhost:5173`, while the C++ backend listens at `http://localhost:8080`. These are different **origins** because an origin includes the scheme, host, and port. The browser therefore treats a page request to the backend as cross-origin.
+
+Browsers enforce the same-origin policy for JavaScript requests. **CORS** (Cross-Origin Resource Sharing) is the HTTP mechanism that lets a server explicitly allow a browser page from another origin to read its responses. CORS is not authentication and does not stop non-browser clients from making requests.
+
+The frontend's `VITE_API_URL` tells it where to send REST requests. The backend's `FRONTEND_ORIGIN` must match the exact frontend origin, including its port; it defaults to `http://localhost:5173`. For a different Vite port or hostname, update `FRONTEND_ORIGIN` in the backend environment to match the URL shown by Vite. If the backend port changes, update `VITE_API_URL` in `frontend/.env` as well.
+
+For a matching `Origin`, the backend responds with `Access-Control-Allow-Origin`. It permits `GET`, `POST`, and `OPTIONS`, and allows the `Content-Type` request header. When a request needs a CORS preflight—for example, an image upload with `Content-Type: image/png` or an edit with `Content-Type: application/json`—the browser first sends an `OPTIONS` request. The backend answers with status `204` and the CORS permissions; if those permissions match, the browser sends the actual request. The backend also exposes `X-Image-Version`, `X-Image-Width`, and `X-Image-Height` so frontend JavaScript can read those response headers.
+
+CORS applies to the HTTP REST calls, not as the authorization mechanism for the WebSocket connections. WebSocket handshakes have their own origin and access controls at the server or broker. The image stream URL is derived from `VITE_API_URL`; the broker connection is configured separately with `VITE_STOMP_URL` (normally `ws://localhost:15674/ws`).
+
+## How RabbitMQ and STOMP connect the backend and browser
+
+RabbitMQ is the middleman for **notifications**, not for image uploads or image pixels:
+
+1. The browser sends an upload or edit command to the C++ backend over REST. The browser does not send edits to RabbitMQ.
+2. After processing the command, the backend publishes a JSON event to RabbitMQ using AMQP (the backend's broker protocol). It publishes to the `amq.topic` exchange, using routing keys such as `image.12` or `image.catalog`.
+3. The browser's STOMP.js client connects to RabbitMQ's Web STOMP endpoint over WebSocket and subscribes to `/topic/image.12` for the selected image and `/topic/image.catalog` for new-image notifications.
+4. RabbitMQ routes a published event to the matching subscribers. The browser receives the event as JSON over its STOMP-over-WebSocket connection. For a catalog event it refreshes the list using REST; for an image event it updates its version and checks for missed updates.
+5. The updated image itself travels separately: the C++ backend sends the rendered JPEG over the image WebSocket directly to the browser.
+
+For example, after an edit the backend publishes an `image.changed` event with the image ID and new version. RabbitMQ forwards that event to browsers subscribed to that image. The event helps the UI stay synchronized, but it does not contain the JPEG. This separation keeps the broker messages small and lets the backend's image stream deliver the actual pixels.
+
+In this project, the backend is the RabbitMQ **publisher** (AMQP), while the browser is a **subscriber** (STOMP via Web STOMP). The browser does not publish edits through STOMP, and the backend does not use STOMP to send image frames. Local `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values are sent to the broker by browser code, so they are not secret; use restricted credentials and TLS before exposing the broker beyond local development.
+
 ## End-to-end: uploading an image
 
 1. The browser sends the PNG or JPEG bytes to `POST /api/images` over HTTP. The request includes the image MIME type.
