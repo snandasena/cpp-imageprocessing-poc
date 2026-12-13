@@ -65,6 +65,14 @@ Agree on pass/fail criteria before the session. Record the test image, browser/e
 
 Use UAT as a complement to the automated tests: the Playwright suite quickly catches repeatable frontend regressions, while UAT validates whether the fully connected product is useful and acceptable to its intended users.
 
+### Automated acceptance test with live services
+
+The separate Playwright UAT smoke test in `frontend/tests/uat/editor.uat.spec.ts` exercises one real cross-stack workflow: it opens two browser sessions, uploads a generated PNG through the actual REST API, waits for the second session's image list to update through RabbitMQ/STOMP, then applies grayscale and verifies that the second session receives the new version and rendered pixels over the live JPEG WebSocket. Because it uses real services, this is an **automated acceptance test that supports UAT**, not a substitute for users judging whether the result meets their needs.
+
+Before running it, start the C++ backend and RabbitMQ with the AMQP and Web STOMP plugins enabled. The backend must allow the frontend origin `http://localhost:5173`; the usual local configuration uses backend HTTP at `http://localhost:8080`, AMQP at `localhost:5672`, and Web STOMP at `ws://localhost:15674/ws`. Ensure `frontend/.env` contains matching `VITE_API_URL`, `VITE_STOMP_URL`, and broker credentials. If using different endpoints or credentials, set `UAT_API_URL`, `UAT_STOMP_URL`, `UAT_STOMP_USER`, and `UAT_STOMP_PASSWORD` before starting the test; set the backend's `FRONTEND_ORIGIN` to the frontend URL as well.
+
+Run the live acceptance test from `frontend/` with `npm run test:uat`. Unlike `npm run test:e2e`, this command does not mock the backend or broker; it starts a fresh Vite server on port `5173` and requires the backend and RabbitMQ to already be available. Stop any other Vite server using that port first. The test uploads an image that remains in the backend's in-memory list until that service is restarted. Run it only against a local or dedicated test environment, never a production service.
+
 ## Run the tests
 
 From the repository root on Windows:
