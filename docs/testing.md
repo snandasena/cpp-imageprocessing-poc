@@ -2,6 +2,26 @@
 
 Playwright runs the frontend in a real Chromium browser and interacts with it like a user. These end-to-end tests exercise the React UI, browser canvas, HTTP request handling, and WebSocket event/frame handling together.
 
+## Test type and scope
+
+These are **automated frontend end-to-end (E2E) browser tests**. They start at the rendered UI and perform user-like actions—selecting files, clicking buttons, drawing on the canvas—and then check visible results and the requests or stream messages produced by the frontend. They cover several frontend layers together, so they are broader than unit tests of an individual function.
+
+The tests are **not full-system integration tests**: the real C++ backend and RabbitMQ are replaced with deterministic HTTP and WebSocket mocks. This boundary lets the suite verify the browser-side flows quickly without requiring a broker, image service, or database. It does not validate the real backend's image processing, RabbitMQ routing, CORS deployment configuration, or the end-to-end network setup; those need separate service-level or manual checks.
+
+## Tools and technologies
+
+| Tool or technology | Role in this suite |
+|---|---|
+| Playwright Test (`@playwright/test`) | Test runner, browser automation, fixtures, and assertions such as `expect(...)`. |
+| Chromium | Real browser engine launched by Playwright to run the React application. |
+| TypeScript | Language used for the tests and Playwright configuration. |
+| Node.js and npm | Runtime and package scripts/dependencies for the frontend test runner. |
+| Vite | Serves the frontend during tests; Playwright starts and checks the dev server automatically. |
+| `page.route` | Intercepts HTTP requests and returns predictable mocked REST responses. |
+| `page.routeWebSocket` | Fakes the STOMP broker socket and image-stream socket, including STOMP messages and binary JPEG frames. |
+
+Together, these let tests drive the UI and observe how the frontend communicates without starting the production services.
+
 ## What the tests cover
 
 | Test | What it verifies |
