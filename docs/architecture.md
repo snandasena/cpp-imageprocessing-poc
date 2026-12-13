@@ -16,25 +16,19 @@ There is no database in this project. Uploaded images and their versions live in
 
 ## How the connections fit together
 
-```text
-                         HTTP (REST): upload, edit, list, snapshot
-                    +--------------------------------------------+
-                    |                                            v
-+-------------------+---+                                  +-----+-----------+
-| Browser: React canvas |                                  | C++ backend     |
-|                       |                                  | OpenCV + state |
-+-------------------+---+                                  +--+-----------+-+
-                    |                                         |           |
-                    | WebSocket: binary JPEG frames           | AMQP      | WebSocket:
-                    |                                         |           | binary JPEG
-                    +-----------------------------------------+           |
-                    |                                                     |
-                    | STOMP messages over WebSocket                       |
-                    v                                                     |
-               +----+----------------------------------+                  |
-               | RabbitMQ                              |<-----------------+
-               | routes image metadata events          |
-               +---------------------------------------+
+```mermaid
+flowchart LR
+    Browser["Browser<br/>React and TypeScript"]
+    Backend["C++ backend<br/>HTTP routes and image service"]
+    OpenCV["OpenCV<br/>decode, edit, render"]
+    RabbitMQ["RabbitMQ<br/>AMQP and Web STOMP"]
+
+    Browser <-->|"HTTP REST: upload, edit, list, snapshots"| Backend
+    Backend -->|"OpenCV operations"| OpenCV
+    OpenCV -->|"updated pixels"| Backend
+    Backend -->|"WebSocket: versioned binary JPEG frames"| Browser
+    Backend -->|"AMQP: publish JSON image events"| RabbitMQ
+    Browser <-->|"WebSocket with STOMP: JSON events"| RabbitMQ
 ```
 
 The browser uses two separate WebSocket connections for different jobs:
