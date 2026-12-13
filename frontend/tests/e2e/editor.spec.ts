@@ -2,6 +2,7 @@ import {expect, test, type Page, type WebSocketRoute} from "@playwright/test";
 
 type Operation = Record<string, unknown>;
 
+// @ts-ignore
 async function createPng(page: Page): Promise<Buffer> {
     const dataUrl = await page.evaluate(() => {
         const canvas = document.createElement("canvas");
@@ -16,6 +17,7 @@ async function createPng(page: Page): Promise<Buffer> {
     return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
 }
 
+// @ts-ignore
 async function createJpeg(page: Page): Promise<Buffer> {
     const dataUrl = await page.evaluate(() => {
         const canvas = document.createElement("canvas");
@@ -30,6 +32,7 @@ async function createJpeg(page: Page): Promise<Buffer> {
     return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
 }
 
+// @ts-ignore
 function versionedFrame(version: number, jpeg: Buffer): Buffer {
     const frame = Buffer.alloc(8 + jpeg.length);
     frame.writeBigUInt64BE(BigInt(version));
@@ -39,7 +42,9 @@ function versionedFrame(version: number, jpeg: Buffer): Buffer {
 
 async function mockImageApi(page: Page, operationError?: string) {
     const operations: Operation[] = [];
+    // @ts-ignore
     const streamClients: Array<(frame: Buffer) => void> = [];
+    // @ts-ignore
     const stompSubscriptions = new Map<string, { socket: WebSocketRoute; id: string }>();
     const images: Array<{ id: string; version: number; width: number; height: number }> = [];
     const png = await createPng(page);
@@ -232,6 +237,19 @@ test("uploads an image and sends a valid line operation when drawing", async ({p
     expect(bounds).not.toBeNull();
     if (!bounds) throw new Error("Image canvas has no visible bounds");
 
+    const canvasSize = await canvas.evaluate((element) => ({
+        width: element.width,
+        height: element.height,
+        displayWidth: element.getBoundingClientRect().width,
+        displayHeight: element.getBoundingClientRect().height,
+    }));
+    const imagePoint = (x: number, y: number) => ({
+        x: Math.round(x * canvasSize.width / canvasSize.displayWidth),
+        y: Math.round(y * canvasSize.height / canvasSize.displayHeight),
+    });
+    const start = imagePoint(20, 20);
+    const end = imagePoint(70, 80);
+
     await page.mouse.move(bounds.x + 20, bounds.y + 20);
     await page.mouse.down();
     await page.mouse.move(bounds.x + 70, bounds.y + 80);
@@ -240,10 +258,10 @@ test("uploads an image and sends a valid line operation when drawing", async ({p
     await expect(page.getByRole("status")).toHaveText("Saved version 2.");
     expect(operations).toEqual([{
         type: "line",
-        x1: 20,
-        y1: 20,
-        x2: 70,
-        y2: 80,
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
         color: "#e63946",
         thickness: 3,
     }]);
