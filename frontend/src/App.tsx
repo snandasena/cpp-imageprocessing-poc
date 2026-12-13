@@ -1,19 +1,10 @@
 import {Client} from "@stomp/stompjs";
 import {useCallback, useEffect, useRef, useState} from "react";
-
-const apiBase = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
-const stompUrl = import.meta.env.VITE_STOMP_URL ?? "ws://localhost:15674/ws";
-const stompUser = import.meta.env.VITE_STOMP_USER ?? "guest";
-const stompPassword = import.meta.env.VITE_STOMP_PASSWORD ?? "guest";
-
-function imageStreamUrl(imageId: string) {
-    const url = new URL(`/ws/images/${encodeURIComponent(imageId)}`, apiBase);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    return url.toString();
-}
+import {apiBase, eventStreamUrl, imageStreamUrl, isBffMode, stompPassword, stompUrl, stompUser} from "./connection";
 
 type ImageInfo = { id: string; version: number; width: number; height: number };
 type ImageEvent = { type: string; imageId: string; version: number; width?: number; height?: number };
+type EventEnvelope = { type: string; destination?: string; brokerConnected?: boolean; event?: ImageEvent; error?: string };
 
 async function responseError(response: Response): Promise<Error> {
     const body = await response.json().catch(() => ({}));
@@ -99,6 +90,53 @@ export default function App() {
         return entries;
     }, []);
 
+    const handleCatalogEvent = useCallback((event: ImageEvent) => {
+        if (event.type !== "image.created") return;
+        console.info("[image-editor] Image catalog event received", {
+            imageId: event.imageId,
+            version: event.version,
+        });
+        void refreshImages().catch((error: Error) => setStatus(error.message));
+    }, [refreshImages]);
+
+    const handleImageEvent = useCallback((event: ImageEvent) => {
+        console.info("[image-editor] Image event received", {
+            type: event.type,
+            imageId: event.imageId,
+            version: event.version,
+        });
+        const current = imageRef.current;
+        if (!current || event.imageId !== current.id || event.version <= current.version) {
+            console.debug("[image-editor] Ignoring unrelated or stale image event", {
+                currentImageId: current?.id,
+                currentVersion: current?.version,
+                eventImageId: event.imageId,
+                eventVersion: event.version,
+            });
+            return;
+        }
+        if (event.version !== current.version + 1) {
+            console.warn("[image-editor] Image event version gap; fetching current snapshot", {
+                currentVersion: current.version,
+                eventVersion: event.version,
+            });
+            setStatus("Missed an image update; loading the current version.");
+            void refreshImage(event.imageId).catch((error: Error) => setStatus(error.message));
+            return;
+        }
+        const updated = {...current, version: event.version};
+        imageRef.current = updated;
+        setImage(updated);
+        setVersion(event.version);
+        setImages((previous) => previous.map((entry) =>
+            entry.id === event.imageId ? {...entry, version: event.version} : entry,
+        ));
+        console.info("[image-editor] Synchronized image version from event", {
+            imageId: event.imageId,
+            version: event.version,
+        });
+    }, [refreshImage]);
+
     useEffect(() => {
         void refreshImages(true).catch((error: Error) => {
             console.error("[image-editor] Failed to load uploaded images", error);
@@ -111,6 +149,82 @@ export default function App() {
     }, [image]);
 
     useEffect(() => {
+        if (isBffMode) {
+            let disposed = false;
+            let reconnectTimer: number | undefined;
+            let socket: WebSocket | null = null;
+
+            function connect() {
+                console.info("[image-editor] Connecting to BFF event stream");
+                socket = new WebSocket(eventStreamUrl());
+                socket.onopen = () => {
+                    if (disposed || !socket || socket.readyState !== WebSocket.OPEN) return;
+                    socket.send(JSON.stringify({
+                        type: "subscribe",
+                        destination: "/topic/image.catalog",
+                    }));
+                    if (image) {
+                        socket.send(JSON.stringify({
+                            type: "subscribe",
+                            destination: `/topic/image.${image.id}`,
+                        }));
+                    }
+                };
+                socket.onmessage = (message) => {
+                    if (disposed) return;
+                    let envelope: EventEnvelope;
+                    try {
+                        envelope = JSON.parse(String(message.data)) as EventEnvelope;
+                    } catch (error) {
+                        console.error("[image-editor] Unable to parse BFF event message", error);
+                        setStatus("Received an invalid event message from the BFF.");
+                        return;
+                    }
+                    if (envelope.type === "status") {
+                        setBrokerConnected(envelope.brokerConnected === true);
+                        return;
+                    }
+                    if (envelope.type === "error") {
+                        console.error("[image-editor] BFF event stream error", {error: envelope.error});
+                        setStatus(envelope.error ?? "The BFF event stream reported an error.");
+                        return;
+                    }
+                    if (envelope.type !== "event" || !envelope.event) {
+                        console.warn("[image-editor] Ignoring unsupported BFF event message", envelope);
+                        return;
+                    }
+                    if (envelope.destination === "/topic/image.catalog") {
+                        handleCatalogEvent(envelope.event);
+                    } else {
+                        handleImageEvent(envelope.event);
+                    }
+                };
+                socket.onerror = (error) => {
+                    console.error("[image-editor] BFF event stream error", error);
+                };
+                socket.onclose = (event) => {
+                    if (disposed) return;
+                    setBrokerConnected(false);
+                    console.warn("[image-editor] BFF event stream closed; reconnecting", {
+                        code: event.code,
+                        reason: event.reason,
+                    });
+                    reconnectTimer = window.setTimeout(connect, 3000);
+                };
+            }
+
+            connect();
+            return () => {
+                disposed = true;
+                if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+                if (socket && (socket.readyState === WebSocket.CONNECTING ||
+                    socket.readyState === WebSocket.OPEN)) {
+                    socket.close(1000, "Event stream closed");
+                }
+                setBrokerConnected(false);
+            };
+        }
+
         const client = new Client({
             brokerURL: stompUrl,
             connectHeaders: {login: stompUser, passcode: stompPassword},
@@ -127,13 +241,7 @@ export default function App() {
                         setStatus("Received an invalid image catalog event from the broker.");
                         return;
                     }
-                    if (event.type === "image.created") {
-                        console.info("[image-editor] STOMP image catalog event received", {
-                            imageId: event.imageId,
-                            version: event.version,
-                        });
-                        void refreshImages().catch((error: Error) => setStatus(error.message));
-                    }
+                    handleCatalogEvent(event);
                 });
                 if (image) subscribeToImage(client, image.id);
             },
@@ -166,42 +274,7 @@ export default function App() {
                     setStatus("Received an invalid image event from the broker.");
                     return;
                 }
-
-                console.info("[image-editor] STOMP image event received", {
-                    type: event.type,
-                    imageId: event.imageId,
-                    version: event.version,
-                });
-                const current = imageRef.current;
-                if (!current || event.imageId !== current.id || event.version <= current.version) {
-                    console.debug("[image-editor] Ignoring unrelated or stale image event", {
-                        currentImageId: current?.id,
-                        currentVersion: current?.version,
-                        eventImageId: event.imageId,
-                        eventVersion: event.version,
-                    });
-                    return;
-                }
-                if (event.version !== current.version + 1) {
-                    console.warn("[image-editor] Image event version gap; fetching current snapshot", {
-                        currentVersion: current.version,
-                        eventVersion: event.version,
-                    });
-                    setStatus("Missed an image update; loading the current version.");
-                    void refreshImage(id).catch((error: Error) => setStatus(error.message));
-                } else {
-                    const updated = {...current, version: event.version};
-                    imageRef.current = updated;
-                    setImage(updated);
-                    setVersion(event.version);
-                    setImages((previous) => previous.map((entry) =>
-                        entry.id === id ? {...entry, version: event.version} : entry,
-                    ));
-                    console.info("[image-editor] Synchronized image version from STOMP", {
-                        imageId: id,
-                        version: event.version,
-                    });
-                }
+                handleImageEvent(event);
             });
         }
 
@@ -211,7 +284,7 @@ export default function App() {
             console.info("[image-editor] Closing STOMP client");
             void client.deactivate();
         };
-    }, [image?.id, refreshImage, refreshImages]);
+    }, [handleCatalogEvent, handleImageEvent, image?.id]);
 
     useEffect(() => {
         if (!image) return;
@@ -449,7 +522,8 @@ export default function App() {
                         <span/>{streamConnected ? "JPEG image stream connected" : "Connecting to image stream"}
                     </div>
                     <div className={`connection ${brokerConnected ? "online" : ""}`}>
-                        <span/>{brokerConnected ? "Event broker connected" : "Connecting to event broker"}
+                        <span/>{brokerConnected ? (isBffMode ? "BFF event stream connected" : "Event broker connected") :
+                            (isBffMode ? "Connecting to BFF event stream" : "Connecting to event broker")}
                     </div>
                 </div>
             </header>

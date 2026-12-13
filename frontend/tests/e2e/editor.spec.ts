@@ -1,6 +1,7 @@
 import {expect, test, type Page, type WebSocketRoute} from "@playwright/test";
 
 type Operation = Record<string, unknown>;
+const isBffMode = process.env.VITE_CONNECTION_MODE === "bff";
 
 // @ts-ignore
 async function createPng(page: Page): Promise<Buffer> {
@@ -50,7 +51,25 @@ async function mockImageApi(page: Page, operationError?: string) {
     const png = await createPng(page);
     const jpeg = await createJpeg(page);
 
-    await page.routeWebSocket("**/ws", (socket) => {
+    await page.routeWebSocket(isBffMode ? "**/ws/events" : "**/ws", (socket) => {
+        if (isBffMode) {
+            socket.send(JSON.stringify({type: "status", brokerConnected: true}));
+            socket.onMessage((message) => {
+                let command: {type?: string; destination?: string};
+                try {
+                    command = JSON.parse(message.toString()) as {type?: string; destination?: string};
+                } catch {
+                    return;
+                }
+                if (command.type === "subscribe" && command.destination) {
+                    stompSubscriptions.set(command.destination, {socket, id: command.destination});
+                } else if (command.type === "unsubscribe" && command.destination) {
+                    stompSubscriptions.delete(command.destination);
+                }
+            });
+            return;
+        }
+
         socket.onMessage((message) => {
             const text = message.toString();
             const command = text.split("\n", 1)[0];
@@ -172,6 +191,10 @@ async function mockImageApi(page: Page, operationError?: string) {
     function publishEvent(destination: string, event: Record<string, unknown>) {
         const subscription = stompSubscriptions.get(destination);
         if (!subscription) throw new Error(`No STOMP subscription for ${destination}`);
+        if (isBffMode) {
+            subscription.socket.send(JSON.stringify({type: "event", destination, event}));
+            return;
+        }
         const body = JSON.stringify(event);
         subscription.socket.send(
             `MESSAGE\nsubscription:${subscription.id}\nmessage-id:mock-${Date.now()}\n` +
@@ -289,7 +312,7 @@ test("keeps previous uploads available and lets the user select one", async ({pa
     );
 });
 
-test("synchronizes external edits through STOMP and renders the WebSocket frame", async ({page}) => {
+test("synchronizes external edits through the configured event transport and renders the WebSocket frame", async ({page}) => {
     const mock = await mockImageApi(page);
     await page.goto("/");
     await uploadSampleImage(page);
@@ -349,6 +372,7 @@ test("shows operation errors returned by the image service", async ({page}) => {
 });
 
 test("provides the interactive API reference and OpenAPI spec from the frontend", async ({page}) => {
+    await mockImageApi(page);
     await page.goto("/");
 
     const apiLinks = page.getByRole("navigation", {name: "REST API documentation"});

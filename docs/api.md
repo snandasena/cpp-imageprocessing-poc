@@ -16,9 +16,10 @@ page will be available at the repository's GitHub Pages URL ending in
 `/api-reference.html`. The spec is loaded from the same folder, so it does not
 need to be copied or hosted separately.
 
-For local interactive requests on Windows, first start the backend using the
-instructions in the [project README](../README.md). Then run the frontend from
-`frontend/` as usual:
+For local interactive requests on Windows, start the backend and frontend using
+the [project README](../README.md); its recommended quick start runs the frontend
+through the BFF. Swagger UI can also be used in direct-browser mode by running
+the frontend from `frontend/`:
 
 ```powershell
 Set-Location frontend
@@ -28,9 +29,10 @@ npm run dev
 Open the frontend URL printed by Vite and follow the **Interactive API docs**
 link in the sidebar (or open `/api-reference.html` directly). Vite serves the
 OpenAPI spec and Swagger UI page alongside the app; no separate docs server is
-needed. At the default `http://localhost:5173` URL, this origin matches the
-backend's default `FRONTEND_ORIGIN`, so Swagger UI's **Try it out** can call the
-local REST API without changing CORS settings. If Vite selects another port,
+needed. The OpenAPI document's local server points to the C++ backend, so
+Swagger UI's **Try it out** calls that service directly even when the app is
+running through the BFF. At the default `http://localhost:5173` URL, this origin
+matches the backend's default `FRONTEND_ORIGIN`; if Vite selects another port,
 set `FRONTEND_ORIGIN` to the exact URL it prints and restart the backend. The
 Swagger UI JavaScript and stylesheet load from unpkg, so an internet connection
 is needed to render the interactive page. The backend must be running; image

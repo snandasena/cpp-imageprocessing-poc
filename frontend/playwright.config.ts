@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+process.env.VITE_CONNECTION_MODE = "direct";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,

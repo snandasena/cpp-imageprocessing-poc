@@ -5,9 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:bff": "node scripts/dev-bff.mjs",
     "build": "tsc -b && vite build",
+    "build:bff": "tsc -b && vite build --mode bff",
     "preview": "vite preview --host 0.0.0.0",
     "test:e2e": "playwright test",
+    "test:e2e:bff": "playwright test --config=playwright.bff.config.ts",
+    "test:bff": "npm --prefix ../bff test",
     "test:uat": "playwright test --config=playwright.uat.config.ts"
   },
   "dependencies": {

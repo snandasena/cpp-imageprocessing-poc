@@ -4,7 +4,7 @@ A small image editor with a C++20 REST service, React UI, binary JPEG WebSocket 
 
 ## Run the application on Windows
 
-This quick start uses Visual Studio for the C++ backend and PowerShell for the React frontend. Before starting, make sure RabbitMQ is running with the AMQP and Web STOMP plugins enabled. You will also need Visual Studio 2022 with the **Desktop development with C++** workload, bootstrapped vcpkg, and Node.js 20+ with npm. See [Windows prerequisites and setup](#prerequisites) if these are not installed yet.
+This quick start uses Visual Studio for the C++ backend and PowerShell for the React frontend through the Node.js BFF. Before starting, make sure RabbitMQ is running with AMQP enabled; Web STOMP is needed only for direct-browser mode. You will also need Visual Studio 2022 with the **Desktop development with C++** workload, bootstrapped vcpkg, and Node.js 20+ with npm. See [Windows prerequisites and setup](#prerequisites) if these are not installed yet.
 
 ### 1. Build the backend and run it in Visual Studio
 
@@ -18,9 +18,24 @@ $env:VCPKG_ROOT = 'C:\dev\vcpkg'
 
 Change `C:\dev\vcpkg` if vcpkg is installed elsewhere. The script creates `out\visual-studio\CppImageEditor.sln` and builds the backend and C++ tests. Open that solution in Visual Studio, select **CppImageEditor** as the startup project, then press **F5**. The project is configured for the local RabbitMQ defaults and listens at `http://localhost:8080`; keep Visual Studio running while using the app.
 
-### 2. Run the frontend in PowerShell
+### 2. Run the frontend through the BFF in PowerShell
 
-Open a second PowerShell window:
+Open a second PowerShell window at the repository root. The BFF and frontend dependencies only need to be installed once:
+
+```powershell
+Set-Location bff
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+Set-Location ..\frontend
+npm ci
+npm run dev:bff
+```
+
+Open the Vite URL printed in the terminal, normally `http://localhost:5173`. In this mode, Vite forwards the browser's REST and WebSocket requests through the BFF, which proxies image requests to C++ and relays RabbitMQ events over its own WebSocket. The browser does not need RabbitMQ Web STOMP credentials. The BFF's `http://localhost:3000/healthz` reports whether both RabbitMQ and the C++ backend are reachable. The GUI serves the interactive API reference at `/api-reference.html` and the raw OpenAPI contract at `/openapi.yaml`; no separate docs server is needed.
+
+### Optional direct-browser mode
+
+To run without the BFF, use the direct frontend mode. In `frontend\.env`, set `VITE_CONNECTION_MODE=direct` (the default), configure `VITE_API_URL` and the `VITE_STOMP_*` values for your local services, then run:
 
 ```powershell
 Set-Location frontend
@@ -29,19 +44,20 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal, normally `http://localhost:5173`. The GUI serves the interactive API reference at `/api-reference.html` and the raw OpenAPI contract at `/openapi.yaml`; no separate docs server is needed. If Vite chooses another port, update `FRONTEND_ORIGIN` to that exact URL and restart the backend so browser requests are allowed by CORS.
+Direct mode connects the browser to the C++ API and RabbitMQ Web STOMP, so the browser-visible broker settings are not secrets. For a same-origin production-style BFF run, build with `npm run build:bff` in `frontend\`, then run `npm start` in `bff\`; configure the upstream service and AMQP values in `bff\.env`. The BFF experiment does not add user authentication or authorization.
 
 ### After setup: project guides
 
 - [Architecture walkthrough](docs/architecture.md) — how the browser, REST API, C++/OpenCV backend, WebSockets, STOMP, and RabbitMQ fit together.
 - [REST API guide](docs/api.md) · [OpenAPI specification](docs/openapi.yaml) — endpoint details and the machine-readable contract.
-- [Testing and UAT guide](docs/testing.md) — Playwright browser tests, live-service acceptance testing, and when to use UAT.
+- [Testing and UAT guide](docs/testing.md) — Playwright browser tests for direct and BFF modes, BFF tests, live-service acceptance testing, and when to use UAT.
 - [Detailed Windows setup and build options](#windows-setup-visual-studio-no-cmake-project) — prerequisites, vcpkg, RabbitMQ, C++ tests, and troubleshooting.
 
 ## Architecture
 
 - `backend/` contains the HTTP boundary, in-memory image application service, JPEG render service, WebSocket image stream, and RabbitMQ AMQP publisher.
-- `frontend/` contains the React canvas/editor and a STOMP-over-WebSocket subscriber.
+- `frontend/` contains the React canvas/editor and selectable direct (STOMP) or BFF event transports.
+- `bff/` contains the optional Node.js proxy and RabbitMQ event bridge. It does not currently implement user authentication.
 - `cpp-httplib/` and `rabbitmq-c/` are Git submodules. OpenCV, nlohmann-json, and OpenSSL are managed by the vcpkg manifest for repeatable Windows builds.
 - OpenCV handles PNG/JPEG decoding and drawing, grayscale, brightness, and PNG snapshots. `nlohmann-json` parses API/event JSON.
 
@@ -49,7 +65,7 @@ The browser uploads images and submits edits over HTTP. The backend keeps upload
 
 For a beginner-friendly walkthrough of the components, request flow, and the difference between REST, WebSocket, and STOMP, see [How the Image Editor Works](docs/architecture.md).
 
-RabbitMQ/Web STOMP remains the synchronization event channel: the backend publishes versioned JSON events on `amq.topic` with routing key `image.<id>`, and the frontend subscribes to `/topic/image.<id>`. It also publishes image creation events on `image.catalog`; the frontend subscribes to `/topic/image.catalog` to refresh its upload list. STOMP events synchronize image versions and detect missed updates, while JPEG WebSocket frames carry the rendered pixels. The frontend falls back to the REST snapshot if it detects a version gap.
+The backend publishes versioned JSON events to RabbitMQ over AMQP. In direct mode, the browser subscribes through RabbitMQ Web STOMP; in BFF mode, the Node.js service consumes events over AMQP and forwards them to the browser. Both modes use events to synchronize image versions and detect missed updates, while the separate image WebSocket carries rendered JPEG frames. The frontend falls back to the REST snapshot if it detects a version gap.
 
 ## Windows setup (Visual Studio, no CMake project)
 
@@ -62,15 +78,15 @@ The recommended Windows path generates a native Visual Studio solution and build
 - Git for Windows.
 - vcpkg bootstrapped once (the script uses `VCPKG_ROOT` or the path passed with `-VcpkgRoot`).
 - Node.js 20+ and npm for the React frontend.
-- RabbitMQ Server and Erlang, with the AMQP and Web STOMP plugins enabled.
+- RabbitMQ Server and Erlang with AMQP enabled. Enable Web STOMP only if you plan to use direct-browser mode.
 
-Enable the RabbitMQ plugins from PowerShell or Command Prompt where `rabbitmq-plugins.bat` is available:
+For direct-browser mode, enable RabbitMQ's STOMP plugins from PowerShell or Command Prompt where `rabbitmq-plugins.bat` is available:
 
 ```powershell
 rabbitmq-plugins.bat enable rabbitmq_stomp rabbitmq_web_stomp
 ```
 
-Restart the RabbitMQ Windows service after enabling the plugins. The application uses `localhost`: AMQP on port `5672`, Web STOMP on port `15674`, and HTTP/JPEG WebSocket on port `8080`. The default broker account is `guest`/`guest` on vhost `/`; RabbitMQ restricts `guest` to local connections by default.
+Restart the RabbitMQ Windows service after enabling the plugins. The application uses `localhost`: AMQP on port `5672`, optional Web STOMP on port `15674`, and HTTP/JPEG WebSocket on port `8080`. The default broker account is `guest`/`guest` on vhost `/`; RabbitMQ restricts `guest` to local connections by default.
 
 ### Clone and prepare vcpkg
 
@@ -138,7 +154,7 @@ When using a non-default HTTP port, set `VITE_API_URL` in `frontend\.env` to the
 
 ### Run or build the React frontend separately
 
-Use a second PowerShell window; the frontend does not need to be built by Visual Studio:
+Use a second PowerShell window; the frontend does not need to be built by Visual Studio. The BFF-backed quick start is above. To run the direct-browser mode instead:
 
 ```powershell
 Set-Location .\frontend
@@ -147,14 +163,14 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal, normally `http://localhost:5173`. To create and run a production preview:
+Open the Vite URL printed in the terminal, normally `http://localhost:5173`. To create and run a direct-mode production preview:
 
 ```powershell
 npm run build
 npm run preview
 ```
 
-The frontend's `VITE_STOMP_URL`, `VITE_STOMP_USER`, and `VITE_STOMP_PASSWORD` settings must point to the local RabbitMQ Web STOMP endpoint and use credentials accepted by RabbitMQ. If `.env` files were carried over from a Docker setup, change the broker values to `localhost`, `guest`/`guest`, and `/` as appropriate.
+Direct mode requires the frontend's `VITE_STOMP_URL`, `VITE_STOMP_USER`, and `VITE_STOMP_PASSWORD` settings to point to RabbitMQ Web STOMP with accepted credentials. BFF mode uses `npm run dev:bff` and server-side AMQP settings from `bff\.env` instead. If `.env` files were carried over from a Docker setup, change the broker values to `localhost`, `guest`/`guest`, and `/` as appropriate.
 
 ## Optional CMake/CLion setup
 
@@ -162,13 +178,13 @@ The Windows CMake workflow below is optional; use it only if you specifically wa
 
 Install Git for Windows, Visual Studio 2022 with the **Desktop development with C++** workload and Windows SDK, CMake 3.22+, Node.js 20+, RabbitMQ Server, and Erlang (as required by RabbitMQ). Docker and WSL are not required. The CMake preset uses the Visual Studio 2022 x64 generator and installs native libraries through vcpkg.
 
-Enable RabbitMQ's STOMP plugins once from a terminal where RabbitMQ's `sbin` directory is on `PATH`:
+Enable RabbitMQ's STOMP plugins once only if you plan to use direct-browser mode:
 
 ```cmd
 rabbitmq-plugins.bat enable rabbitmq_stomp rabbitmq_web_stomp
 ```
 
-Start or restart the RabbitMQ Windows service after enabling them. The app binds its HTTP and image-WebSocket service to `localhost:8080`, and expects AMQP on `localhost:5672` and Web STOMP on `localhost:15674`. The default local RabbitMQ `guest` account and `/` vhost are used. RabbitMQ restricts `guest` to local connections by default, which is appropriate here because both services connect from this machine.
+Start or restart the RabbitMQ Windows service after enabling them. The app binds its HTTP and image-WebSocket service to `localhost:8080` and expects AMQP on `localhost:5672`; direct-browser mode also uses Web STOMP on `localhost:15674`. The default local RabbitMQ `guest` account and `/` vhost are used. RabbitMQ restricts `guest` to local connections by default, which is appropriate here because both services connect from this machine.
 
 Clone this repository and initialize its library submodules:
 
@@ -200,7 +216,7 @@ If `.env` files already exist from a previous Docker setup, update the backend t
 
 For CLion, open the repository as a CMake project, set `VCPKG_ROOT` in the CMake profile environment, select the `windows-msvc` preset, and build/run `cpp_rest_example`. Its built-in defaults match the local RabbitMQ settings above. If you change broker settings, add the corresponding `AMQP_*` variables to the CMake Application Run/Debug configuration; `.env` is loaded automatically only by `scripts\run-backend.cmd`.
 
-In another Windows terminal, install the React dependencies and start the frontend:
+In another Windows terminal, these commands start direct-browser mode. For the recommended BFF-backed workflow, use the quick start at the top of this README:
 
 ```cmd
 cd frontend
@@ -212,7 +228,7 @@ For browser automation, install the Playwright browser once with `npx playwright
 
 ### Optional Docker broker
 
-Docker Compose remains available for developers who do not have a local RabbitMQ installation. It creates a separate `devuser`/`devpassword` broker, so set `AMQP_USER` and `AMQP_PASSWORD` in the root `.env`, and `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` in `frontend/.env`, to those same values before running `docker compose up -d rabbitmq`. The Compose credentials are for local development only.
+Docker Compose remains available for developers who do not have a local RabbitMQ installation. It creates a separate `devuser`/`devpassword` broker, so set `AMQP_USER` and `AMQP_PASSWORD` in the root `.env` before running `docker compose up -d rabbitmq`. For direct-browser mode, also set matching `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values in `frontend/.env`; BFF mode uses the AMQP credentials from `bff/.env`. The Compose credentials are for local development only.
 
 ## Optional WSL setup
 
@@ -241,7 +257,7 @@ export AMQP_USER=devuser AMQP_PASSWORD=devpassword
 ./cmake-build-wsl/cpp_rest_example
 ```
 
-In another WSL terminal:
+In another WSL terminal, these commands start direct-browser mode. Use the Windows quick start at the top of this README for the BFF-backed workflow:
 
 ```bash
 cd frontend
@@ -257,7 +273,7 @@ The optional Compose credentials (`devuser` / `devpassword`) are for local devel
 
 ## Logs
 
-Frontend lifecycle, HTTP requests, STOMP events, and JPEG stream logs are written to the browser developer console with the `[image-editor]` prefix. Backend startup, HTTP requests/errors, image operations, JPEG rendering/streaming, and RabbitMQ publishes are written to the service console with `[INFO]`, `[WARN]`, or `[ERROR]` levels and component names. Logs include image IDs, versions, operation types, and request outcomes, but not image contents or RabbitMQ credentials.
+Frontend lifecycle, HTTP requests, STOMP or BFF event messages, and JPEG stream logs are written to the browser developer console with the `[image-editor]` prefix. Backend startup, HTTP requests/errors, image operations, JPEG rendering/streaming, and RabbitMQ publishes are written to the service console with `[INFO]`, `[WARN]`, or `[ERROR]` levels and component names. Logs include image IDs, versions, operation types, and request outcomes, but not image contents or RabbitMQ credentials.
 
 ## API
 

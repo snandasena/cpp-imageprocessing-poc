@@ -98,39 +98,41 @@ RabbitMQ is the middleman for **notifications**, not for image uploads or image 
 
 1. The browser sends an upload or edit command to the C++ backend over REST. The browser does not send edits to RabbitMQ.
 2. After processing the command, the backend publishes a JSON event to RabbitMQ using AMQP (the backend's broker protocol). It publishes to the `amq.topic` exchange, using routing keys such as `image.12` or `image.catalog`.
-3. The browser's STOMP.js client connects to RabbitMQ's Web STOMP endpoint over WebSocket and subscribes to `/topic/image.12` for the selected image and `/topic/image.catalog` for new-image notifications.
+3. In **direct mode**, the browser's STOMP.js client connects to RabbitMQ's Web STOMP endpoint over WebSocket and subscribes to `/topic/image.12` for the selected image and `/topic/image.catalog` for new-image notifications. In **BFF mode**, the Node.js service consumes these topic events from RabbitMQ over AMQP and forwards selected events to the browser.
 4. RabbitMQ routes a published event to the matching subscribers. The browser receives the event as JSON over its STOMP-over-WebSocket connection. For a catalog event it refreshes the list using REST; for an image event it updates its version and checks for missed updates.
 5. The updated image itself travels separately: the C++ backend sends the rendered JPEG over the image WebSocket directly to the browser.
 
 For example, after an edit the backend publishes an `image.changed` event with the image ID and new version. RabbitMQ forwards that event to browsers subscribed to that image. The event helps the UI stay synchronized, but it does not contain the JPEG. This separation keeps the broker messages small and lets the backend's image stream deliver the actual pixels.
 
-In this project, the backend is the RabbitMQ **publisher** (AMQP), while the browser is a **subscriber** (STOMP via Web STOMP). The browser does not publish edits through STOMP, and the backend does not use STOMP to send image frames. Local `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values are sent to the broker by browser code, so they are not secret; use restricted credentials and TLS before exposing the broker beyond local development.
+In direct mode, the C++ backend is the RabbitMQ **publisher** (AMQP), while the browser is a **subscriber** (STOMP via Web STOMP). In BFF mode, the Node.js service is the subscriber over AMQP. The browser does not publish edits through STOMP, and the backend does not use STOMP to send image frames. Local `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values are sent to the broker by browser code in direct mode, so they are not secret; use restricted credentials and TLS before exposing the broker beyond local development.
 
 ## Production trade-offs: direct connections, RabbitMQ, and a Node.js BFF
 
-The current design is simple and reasonable for a small application or experiment: the browser calls the C++ HTTP API, opens the image WebSocket to the C++ service, and subscribes to RabbitMQ through Web STOMP. “Direct” means there is no application middleware between the browser and these services; it does not prevent putting an HTTPS load balancer, reverse proxy, or API gateway in front of them.
+The application supports both connection modes. Set `VITE_CONNECTION_MODE=direct` (the default) for the original design, where the browser calls the C++ HTTP API, opens the image WebSocket to the C++ service, and subscribes to RabbitMQ through Web STOMP. Set `VITE_CONNECTION_MODE=bff` to route the browser through the Node.js BFF. This is a Vite environment/build setting, not a live UI toggle. “Direct” means there is no application middleware between the browser and these services; it does not prevent putting an HTTPS load balancer, reverse proxy, or API gateway in front of them.
 
 ```mermaid
 flowchart LR
-    Browser["Browser"]
-    Backend["C++ API and image stream"]
-    Broker["RabbitMQ"]
-    BFF["Node.js BFF"]
+    subgraph direct["Direct mode (default)"]
+        Browser["Browser"]
+        Backend["C++ API and image stream"]
+        Broker["RabbitMQ"]
+        Browser -->|"REST"| Backend
+        Browser <-->|"JPEG WebSocket"| Backend
+        Backend -->|"AMQP publish"| Broker
+        Browser <-->|"Web STOMP events"| Broker
+    end
 
-    Browser -->|"REST"| Backend
-    Browser <-->|"JPEG WebSocket"| Backend
-    Backend -->|"AMQP publish"| Broker
-    Browser <-->|"Web STOMP events"| Broker
-
-    Browser2["Browser"]
-    BFF2["Node.js BFF"]
-    Backend2["Private C++ API and image stream"]
-    Broker2["Private RabbitMQ"]
-    Browser2 -->|"HTTPS / same origin"| BFF2
-    BFF2 -->|"REST; optionally proxy image WebSocket"| Backend2
-    Backend2 -->|"AMQP publish"| Broker2
-    Broker2 -->|"AMQP consume"| BFF2
-    BFF2 <-->|"Authorized browser events"| Browser2
+    subgraph bffMode["BFF mode"]
+        Browser2["Browser"]
+        BFF2["Node.js BFF"]
+        Backend2["C++ API and image stream"]
+        Broker2["RabbitMQ"]
+        Browser2 -->|"Same-origin REST and JPEG WebSocket"| BFF2
+        BFF2 -->|"Proxy"| Backend2
+        Backend2 -->|"AMQP publish"| Broker2
+        Broker2 -->|"AMQP consume"| BFF2
+        Browser2 <-->|"JSON event WebSocket"| BFF2
+    end
 ```
 
 ### Direct browser-to-service connections
@@ -147,6 +149,8 @@ Direct access is therefore not inherently wrong. It is a common SPA pattern, pro
 
 A Node.js BFF gives the browser one application-facing entry point. It can verify a user session or token, authorize each image operation, call the C++ service over a private network, and consume RabbitMQ events with AMQP before forwarding only authorized events to that user's browser connection. This can keep RabbitMQ and the C++ service off the public network and avoid sending broker credentials to the browser. Serving the frontend and BFF from one origin can also simplify CORS.
 
+The optional BFF is implemented in `bff/`. It proxies `/api/*` and `/ws/images/{id}` to the C++ service, consumes `image.*` events from RabbitMQ, and exposes `/ws/events` for catalog and selected-image notifications. In BFF mode the frontend sends subscription commands for `/topic/image.catalog` and the selected `/topic/image.{id}` destination. `npm run dev:bff` starts the BFF and Vite together for local development; `npm run build:bff` creates a frontend bundle that the BFF can serve from the same origin.
+
 The BFF does **not** replace the C++ image service: OpenCV processing and image state can remain in C++. The Node.js service may proxy the image WebSocket, or a gateway can route an authenticated WebSocket directly to C++; proxying large or continuous image streams adds bandwidth and backpressure work.
 
 | Potential benefits | Costs and responsibilities |
@@ -155,7 +159,7 @@ The BFF does **not** replace the C++ image service: OpenCV processing and image 
 | Keeps AMQP credentials and broker access on the server side; RabbitMQ can remain on a private network. | The BFF must correctly handle retries, timeouts, connection cleanup, event fan-out, and backpressure, especially for long-lived WebSockets. |
 | Can adapt or combine backend responses to fit the frontend without changing the C++ API. | It becomes another failure point and can become a bottleneck if it proxies every image frame without capacity planning. |
 
-A BFF is most useful when the application needs centralized identity and authorization, user-specific event delivery, or a boundary that keeps internal services private. It is not automatically more secure if it only forwards requests without enforcing policy. For a production deployment, either approach should use HTTPS/WSS, restrict service exposure through an ingress or gateway, and enforce authorization at a trusted server. If the browser continues to connect to RabbitMQ directly, use a secured Web STOMP endpoint and narrowly scoped, user-appropriate permissions; otherwise, let the BFF consume broker events and forward only what each client may see.
+A BFF is most useful when the application needs centralized identity and authorization, user-specific event delivery, or a boundary that keeps internal services private. It is not automatically more secure if it only forwards requests without enforcing policy. This BFF currently provides routing and event mediation only; the application has no login or authorization system, so the BFF does not authenticate users or make the endpoints safe for public exposure by itself. For a production deployment, either approach should use HTTPS/WSS, restrict service exposure through an ingress or gateway, and enforce authorization at a trusted server. If the browser continues to connect to RabbitMQ directly, use a secured Web STOMP endpoint and narrowly scoped, user-appropriate permissions; otherwise, let the BFF consume broker events and forward only what each client may see.
 
 ## End-to-end: uploading an image
 
