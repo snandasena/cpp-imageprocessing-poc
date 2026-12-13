@@ -228,7 +228,7 @@ For browser automation, install the Playwright browser once with `npx playwright
 
 ### Optional Docker broker
 
-Docker Compose remains available for developers who do not have a local RabbitMQ installation. It creates a separate `devuser`/`devpassword` broker, so set `AMQP_USER` and `AMQP_PASSWORD` in the root `.env` before running `docker compose up -d rabbitmq`. For direct-browser mode, also set matching `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values in `frontend/.env`; BFF mode uses the AMQP credentials from `bff/.env`. The Compose credentials are for local development only.
+Docker Compose remains available for developers who do not have a local RabbitMQ installation. It defaults to `guest`/`guest`, matching the local backend and BFF defaults. RabbitMQ restricts `guest` to loopback connections; if Docker networking rejects connections from the host, configure a non-guest account by setting `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` for Compose, then set matching `AMQP_USER` and `AMQP_PASSWORD` values in the root `.env` and `bff/.env`. Direct-browser mode also needs matching `VITE_STOMP_USER` and `VITE_STOMP_PASSWORD` values in `frontend/.env`. These credentials are for local development only.
 
 ## Optional WSL setup
 
@@ -269,7 +269,7 @@ npm run dev
 
 Open the Vite URL (normally `http://localhost:5173`). RabbitMQ management UI is at `http://localhost:15672`.
 
-The optional Compose credentials (`devuser` / `devpassword`) are for local development only. STOMP credentials are included in the browser bundle; use a read-only broker account for the browser, a separate publisher account for the backend, restrict network access, and use TLS before exposing any endpoint beyond the local machine. The browser uses Web STOMP (`ws://localhost:15674/ws`) for metadata and the backend's WebSocket (`ws://localhost:8080/ws/images/{id}`) for JPEG frames; the backend uses AMQP (`localhost:5672`).
+The WSL command above explicitly selects Compose credentials (`devuser` / `devpassword`) for local development. STOMP credentials are included in the browser bundle; use a read-only broker account for the browser, a separate publisher account for the backend, restrict network access, and use TLS before exposing any endpoint beyond the local machine. The browser uses Web STOMP (`ws://localhost:15674/ws`) for metadata and the backend's WebSocket (`ws://localhost:8080/ws/images/{id}`) for JPEG frames; the backend uses AMQP (`localhost:5672`).
 
 ## Logs
 
