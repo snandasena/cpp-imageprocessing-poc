@@ -28,12 +28,13 @@ npm run dev
 Open the frontend URL printed by Vite and follow the **Interactive API docs**
 link in the sidebar (or open `/api-reference.html` directly). Vite serves the
 OpenAPI spec and Swagger UI page alongside the app; no separate docs server is
-needed. This origin matches the backend's default `FRONTEND_ORIGIN`, so Swagger
-UI's **Try it out** can call the local REST API without changing CORS settings.
-The Swagger UI JavaScript and stylesheet load from unpkg, so an internet
-connection is needed to render the interactive page. The backend must be
-running; image uploads and
-operations also need RabbitMQ, as they do in the application.
+needed. At the default `http://localhost:5173` URL, this origin matches the
+backend's default `FRONTEND_ORIGIN`, so Swagger UI's **Try it out** can call the
+local REST API without changing CORS settings. If Vite selects another port,
+set `FRONTEND_ORIGIN` to the exact URL it prints and restart the backend. The
+Swagger UI JavaScript and stylesheet load from unpkg, so an internet connection
+is needed to render the interactive page. The backend must be running; image
+uploads and operations also need RabbitMQ, as they do in the application.
 
 The hosted GitHub Pages reference is useful for reading the API contract, but
 **Try it out** there will not work with the local backend by default: browser
