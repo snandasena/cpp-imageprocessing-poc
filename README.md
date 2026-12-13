@@ -248,7 +248,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The PowerShell command builds the generated Visual Studio solution and runs the C++ image-service tests in Debug configuration. The Playwright browser tests start Vite automatically and mock the REST API and binary image stream, so they do not require the C++ service or RabbitMQ to be running. They cover JPEG frame rendering, repeated image uploads and prior-image selection, line drawing payloads, grayscale/brightness operations, and unsupported file validation.
+The PowerShell command builds the generated Visual Studio solution and runs the C++ image-service tests in Debug configuration. The Playwright browser tests start Vite automatically and mock the REST API and binary image stream, so they do not require the C++ service or RabbitMQ to be running. They cover JPEG frame rendering, repeated image uploads and prior-image selection, line drawing payloads, grayscale/brightness operations, and unsupported file validation. See the [Playwright test guide](docs/testing.md) for what each browser test checks and how the mocks work.
 
 The CMake test workflow remains available if you use the optional CMake/CLion setup:
 
