@@ -60,6 +60,38 @@ For a matching `Origin`, the backend responds with `Access-Control-Allow-Origin`
 
 CORS applies to the HTTP REST calls, not as the authorization mechanism for the WebSocket connections. WebSocket handshakes have their own origin and access controls at the server or broker. The image stream URL is derived from `VITE_API_URL`; the broker connection is configured separately with `VITE_STOMP_URL` (normally `ws://localhost:15674/ws`).
 
+### CORS configuration in the C++ HTTP server
+
+`HttpServer` installs a pre-routing handler before configuring the API routes. It adds CORS headers to each response and completes browser preflight requests without passing them to an API route:
+
+```cpp
+server_.set_pre_routing_handler([this](const httplib::Request &request, httplib::Response &response) {
+    set_cors(request, response);
+    if (request.method == "OPTIONS") {
+        response.status = 204;
+        return httplib::Server::HandlerResponse::Handled;
+    }
+    return httplib::Server::HandlerResponse::Unhandled;
+});
+```
+
+The `set_cors` helper allows the configured frontend origin only when it exactly matches the request's `Origin` header. It also declares the supported methods and headers, and exposes the image metadata headers to browser JavaScript:
+
+```cpp
+void HttpServer::set_cors(const httplib::Request &request, httplib::Response &response) const {
+    const auto origin = request.get_header_value("Origin");
+    if (!origin.empty() && origin == frontend_origin_) {
+        response.set_header("Access-Control-Allow-Origin", frontend_origin_);
+        response.set_header("Vary", "Origin");
+    }
+    response.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    response.set_header("Access-Control-Allow-Headers", "Content-Type");
+    response.set_header("Access-Control-Expose-Headers", "X-Image-Version, X-Image-Width, X-Image-Height");
+}
+```
+
+These handlers are in `backend/src/http_server.cpp`. If the frontend origin is not allowed, the browser will block JavaScript from reading the REST response; setting CORS headers does not replace authentication or access control.
+
 ## How RabbitMQ and STOMP connect the backend and browser
 
 RabbitMQ is the middleman for **notifications**, not for image uploads or image pixels:
