@@ -17,20 +17,22 @@ page will be available at the repository's GitHub Pages URL ending in
 need to be copied or hosted separately.
 
 For local interactive requests on Windows, first start the backend using the
-instructions in the [project README](../README.md). Then run the Swagger UI
-viewer from `frontend/`:
+instructions in the [project README](../README.md). Then run the frontend from
+`frontend/` as usual:
 
 ```powershell
 Set-Location frontend
-npm run docs:api
+npm run dev
 ```
 
-Vite opens <http://localhost:5173/api-reference.html>. This origin matches the
-backend's default `FRONTEND_ORIGIN`, so Swagger UI's **Try it out** can call the
-local REST API without changing CORS settings. Stop any Vite frontend already
-using port `5173` first. The Swagger UI JavaScript and stylesheet load from
-unpkg, so an internet connection is needed to render the interactive page. The
-backend must be running; image uploads and
+Open the frontend URL printed by Vite and follow the **Interactive API docs**
+link in the sidebar (or open `/api-reference.html` directly). Vite serves the
+OpenAPI spec and Swagger UI page alongside the app; no separate docs server is
+needed. This origin matches the backend's default `FRONTEND_ORIGIN`, so Swagger
+UI's **Try it out** can call the local REST API without changing CORS settings.
+The Swagger UI JavaScript and stylesheet load from unpkg, so an internet
+connection is needed to render the interactive page. The backend must be
+running; image uploads and
 operations also need RabbitMQ, as they do in the application.
 
 The hosted GitHub Pages reference is useful for reading the API contract, but

@@ -197,8 +197,37 @@ h1 {
     accent-color: #5268e8;
 }
 
+.sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.api-reference-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 12px;
+}
+
+.api-reference-links a {
+    color: #5268e8;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.api-reference-links a:hover {
+    text-decoration: underline;
+}
+
+.api-reference-links a:focus-visible {
+    outline: 2px solid #5268e8;
+    outline-offset: 3px;
+}
+
 .status {
-    margin: auto 0 0;
+    margin: 0;
     color: #808998;
     font-size: 12px;
     line-height: 1.6;

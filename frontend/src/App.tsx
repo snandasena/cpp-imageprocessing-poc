@@ -497,7 +497,13 @@ export default function App() {
                             brightness
                         </button>
                     </div>
-                    <p className="status" role="status">{status}</p>
+                    <div className="sidebar-footer">
+                        <nav className="api-reference-links" aria-label="REST API documentation">
+                            <a href="/api-reference.html" target="_blank" rel="noopener noreferrer">Interactive API docs</a>
+                            <a href="/openapi.yaml" target="_blank" rel="noopener noreferrer">OpenAPI spec</a>
+                        </nav>
+                        <p className="status" role="status">{status}</p>
+                    </div>
                 </aside>
                 <section className="canvas-area">
                     <div className="canvas-toolbar">

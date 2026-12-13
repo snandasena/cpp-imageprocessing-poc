@@ -347,3 +347,20 @@ test("shows operation errors returned by the image service", async ({page}) => {
     await expect(page.getByRole("status")).toHaveText("Image operation was rejected.");
     expect(operations).toEqual([{type: "grayscale"}]);
 });
+
+test("provides the interactive API reference and OpenAPI spec from the frontend", async ({page}) => {
+    await page.goto("/");
+
+    const apiLinks = page.getByRole("navigation", {name: "REST API documentation"});
+    await expect(apiLinks.getByRole("link", {name: "Interactive API docs"}))
+        .toHaveAttribute("href", "/api-reference.html");
+    await expect(apiLinks.getByRole("link", {name: "OpenAPI spec"}))
+        .toHaveAttribute("href", "/openapi.yaml");
+
+    const spec = await page.evaluate(async () => {
+        const response = await fetch("/openapi.yaml");
+        return {status: response.status, content: await response.text()};
+    });
+    expect(spec.status).toBe(200);
+    expect(spec.content).toContain("openapi: 3.0.3");
+});
